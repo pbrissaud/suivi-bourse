@@ -39,6 +39,46 @@ are ignored without a warning.
 
 Most of these names come from version 4. See [Coming from v4](./coming-from-v4.mdx).
 
+## OpenTelemetry {#opentelemetry}
+
+SuiviBourse can push traces, metrics and logs to an OpenTelemetry collector over
+OTLP/HTTP. It is off until you name a collector:
+
+```bash
+docker run -d \
+  --name suivi-bourse \
+  -v suivi-bourse:/data \
+  -e OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \
+  -p 8080:8080 \
+  ghcr.io/pbrissaud/suivi-bourse:5
+```
+
+The other standard `OTEL_*` variables apply: `OTEL_SERVICE_NAME` (default
+`suivi-bourse`), `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_EXPORTER_OTLP_HEADERS`,
+`OTEL_TRACES_SAMPLER`, `OTEL_METRIC_EXPORT_INTERVAL` and
+`OTEL_SDK_DISABLED=true` to turn it off again.
+
+What is sent:
+
+- **Traces**: one span per HTTP request (the web pages, the API, the agent and
+  `/mcp`), named after its route; one span per job pass (price collection,
+  backfill, performance, ingestion), with every DuckDB statement, Yahoo Finance
+  call, outbound HTTP request and notification under it; the agent's turns,
+  model calls and tool calls, following the GenAI semantic conventions.
+- **Browser traces**: page loads, clicks, route changes, every request and every
+  uncaught error, sent through the app (`/api/telemetry/v1/traces`) and joined
+  to the server's spans.
+- **Metrics**: HTTP durations, job passes and durations by outcome, statement
+  durations, Yahoo Finance calls and rate limits, notifications, sign-ins, token
+  usage, the ledger's size, the store's size, and the process and host.
+- **Logs**: every log line, tied to the span it was written in.
+
+The agent's prompts and answers stay out of the traces: only their shape is
+sent. Set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true` to include them; it also keeps the
+query of outbound addresses, where the web search puts the question. The text
+of DuckDB statements is sent, never the values bound to them. A click carries
+the label of the link or button clicked, never the text of a table cell.
+
 ## Settings in the app {#in-app-settings}
 
 Everything else lives in the database and is changed in the app, under

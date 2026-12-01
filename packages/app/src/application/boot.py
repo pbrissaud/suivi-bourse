@@ -8,12 +8,15 @@ from typing import Callable, Mapping, Optional
 import uvicorn
 from a2wsgi import WSGIMiddleware
 from mcp.server.transport_security import TransportSecuritySettings
+from opentelemetry import trace
 
 from application import agent_routes
 from application import auth_gate
 from application import boot_env
+from application import build_info
 from application import main
 from application import mcp_server
+from application import telemetry
 import api
 
 WSGI_THREADS = 4
@@ -84,11 +87,14 @@ class Serving:
 
     async def _route(self, scope, receive, send) -> None:
         """Three ways out: the agent's interface, the in-app agent, the front."""
-        if self._mcp_app is not None and _is_mcp(scope.get('path', '')):
+        path = scope.get('path', '')
+        if self._mcp_app is not None and _is_mcp(path):
+            telemetry.name_route(scope.get('method'), MCP_PATH)
             await self._mcp_app(scope, receive, send)
             return
 
-        if self._agent is not None and _is_agent(scope.get('path', '')):
+        if self._agent is not None and _is_agent(path):
+            telemetry.name_route(scope.get('method'), _agent_route(path))
             await self._agent(scope, receive, send)
             return
 
@@ -99,6 +105,7 @@ class Serving:
         while True:
             message = await receive()
             if message['type'] == 'lifespan.startup':
+                telemetry.adopt_uvicorn_logs()
                 try:
                     await self._start()
                 except Exception as exc:  # noqa: BLE001 - reported, then re-raised by uvicorn
@@ -133,6 +140,16 @@ def _is_mcp(path: str) -> bool:
     return path == MCP_PATH or path.startswith(MCP_PATH + '/')
 
 
+def _agent_route(path: str) -> str:
+    """The agent's route a path falls under, its thread id left out."""
+    for prefix in (AGENT_CHAT_PATH, AGENT_THREADS_PATH, AGENT_STATEMENTS_PATH):
+        if path == prefix:
+            return prefix
+        if path.startswith(prefix + '/'):
+            return prefix + '/{id}'
+    return path
+
+
 def _is_agent(path: str) -> bool:
     """Is this path the in-app agent's? ``/api/agent/config`` is Flask's."""
     return any(path == prefix or path.startswith(prefix + '/')
@@ -149,7 +166,7 @@ def serve(app, environment: boot_env.BootEnvironment,
     trusts ``X-Forwarded-For`` from localhost, and the throttle counts by IP.
     """
     uvicorn.run(
-        Serving(app, on_shutdown, mcp, agent, gate),
+        telemetry.asgi(Serving(app, on_shutdown, mcp, agent, gate)),
         host='0.0.0.0',
         port=environment.web_port,
         log_level=environment.log_level.lower(),
@@ -168,18 +185,38 @@ def build_gate(runtime: main.Runtime, environment: boot_env.BootEnvironment):
     return partial(auth_gate.Gate, store=runtime.store, index_html=index_html)
 
 
+tracer = trace.get_tracer(__name__)
+
+
 def sequence(env: Mapping[str, str]) -> None:
     """The boot, in order, raising rather than exiting — :func:`run` owns the code."""
     environment = boot_env.read(env)
-    runtime = main.build_runtime(env)
-    teardown = partial(main.shutdown_runtime, runtime)
+    # First, so the boot's own lines and spans already reach the collector.
+    telemetry.install(env, build_info.describe(env, build_info.checkout_revision()))
+    with tracer.start_as_current_span('boot'):
+        runtime = main.build_runtime(env)
+    runtime_teardown = partial(main.shutdown_runtime, runtime)
+
+    def teardown() -> None:
+        # The telemetry flushes here and not only in :func:`run`: uvicorn
+        # raises the SIGTERM it caught again once it has stopped, and the
+        # process ends before ``run``'s ``finally``.
+        try:
+            with tracer.start_as_current_span('shutdown'):
+                runtime_teardown()
+        finally:
+            telemetry.shutdown()
+
     try:
-        app = api.create_app(runtime)
-        mcp = mcp_server.build_server(runtime)
-        agent = agent_routes.build_app(
-            runtime, mcp, app.config['RELEASE_CHECKER'])
-        gate = build_gate(runtime, environment)
-        main.start_runtime(runtime)
+        with tracer.start_as_current_span('boot.serve_setup'):
+            app = api.create_app(runtime)
+            telemetry.instrument_flask(app)
+            mcp = mcp_server.build_server(runtime)
+            agent = agent_routes.build_app(
+                runtime, mcp, app.config['RELEASE_CHECKER'])
+            gate = build_gate(runtime, environment)
+            main.start_runtime(runtime)
+            telemetry.observe_runtime(runtime)
         serve(app, environment, teardown, mcp, agent, gate)
     finally:
         teardown()
@@ -192,6 +229,8 @@ def run(env: Mapping[str, str] = None) -> int:
     except Exception as exc:
         main.log_fatal(exc)
         return 1
+    finally:
+        telemetry.shutdown()
     return 0
 
 

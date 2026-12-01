@@ -16,6 +16,8 @@ import threading
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
 
+from opentelemetry import trace
+
 from application import job_history
 from application.job_history import Key, Pass, Schedule, Slot
 
@@ -53,6 +55,10 @@ def _upsert(store, table: str, columns, keys, rows) -> None:
         columns, rows)
 
 
+_tracer = trace.get_tracer(__name__)
+
+
+@_tracer.start_as_current_span('job history flush')
 def flush(config_manager, history: job_history.JobHistory,
           now: Optional[datetime] = None) -> None:
     """Write what the history buffered, in one transaction. Never raises."""

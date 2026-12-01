@@ -1,4 +1,5 @@
 """The installation under ``/api``: runtime, store, facts, advisories, config."""
+import contextvars
 import threading
 from datetime import datetime, timezone
 
@@ -101,7 +102,8 @@ def _push_release(latest) -> None:
     """Hand a newly learnt release to the outbound channels, off the request."""
     runtime = current_runtime()
     threading.Thread(
-        target=_sweep_quietly, args=(runtime, latest), daemon=True,
+        target=contextvars.copy_context().run,
+        args=(_sweep_quietly, runtime, latest), daemon=True,
         name='notifications').start()
 
 

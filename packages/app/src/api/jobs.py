@@ -3,6 +3,7 @@
 A read of its own, and not a field of ``/health``: the bell polls that one and
 it must stay small, and ``/api/runtime`` is read by the sidebar on every page.
 """
+import contextvars
 import threading
 from datetime import datetime, timezone
 
@@ -46,5 +47,6 @@ def run_job(job_id: str):
         for one in passes:
             one()
 
-    threading.Thread(target=run_all, name=f'run-{job_id}', daemon=True).start()
+    threading.Thread(target=contextvars.copy_context().run, args=(run_all,),
+                     name=f'run-{job_id}', daemon=True).start()
     return jsonify({'id': job_id, 'started': True}), 202

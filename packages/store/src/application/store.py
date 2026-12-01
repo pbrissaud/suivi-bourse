@@ -2,6 +2,7 @@
 import math
 import os
 import threading
+import time
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -9,6 +10,8 @@ from typing import Any, Dict, List, Optional, Sequence
 import duckdb
 import pyarrow
 from logfmt_logger import getLogger
+from opentelemetry import metrics, trace
+from opentelemetry.trace import SpanKind
 
 from application import boot_env
 from application import settings_registry
@@ -29,8 +32,42 @@ class StoreUnavailable(Exception):
     """The store could not be opened, or could not be brought to its schema."""
 
 
+_tracer = trace.get_tracer(__name__)
+_operation_duration = metrics.get_meter(__name__).create_histogram(
+    'db.client.operation.duration', unit='s',
+    description='Duration of a statement on the DuckDB store')
+
+
+@contextmanager
+def _statement(sql: str, role: str, rows: Optional[int] = None):
+    """One statement as a CLIENT span and a duration — its text, never its values.
+
+    The wait for the store's lock is inside it: that wait *is* what a slow read
+    behind a write looks like (#967, #972).
+    """
+    operation = sql.lstrip().split(None, 1)[0].upper() if sql.strip() else 'SQL'
+    attributes = {'db.system.name': 'duckdb', 'db.operation.name': operation,
+                  'suivi_bourse.store.connection': role}
+    started = time.monotonic()
+    with _tracer.start_as_current_span(
+            f'{operation} duckdb', kind=SpanKind.CLIENT,
+            attributes={**attributes, 'db.query.text': sql}) as span:
+        if rows is not None:
+            span.set_attribute('db.operation.batch.size', rows)
+        try:
+            yield span
+        except Exception as exc:
+            attributes['error.type'] = type(exc).__qualname__
+            raise
+        finally:
+            _operation_duration.record(time.monotonic() - started, attributes)
+
+
 class Store:
     """The open store: a DuckDB connection and the few gestures #696 needs."""
+
+    #: Which connection a statement ran on, as its span says it.
+    _role = 'writer'
 
     def __init__(self, path: Path, connection: 'duckdb.DuckDBPyConnection'):
         self.path = path
@@ -146,7 +183,10 @@ class Store:
     @contextmanager
     def transaction(self):
         """``BEGIN`` … ``COMMIT``, with every other thread kept outside it."""
-        with self._lock:
+        with _tracer.start_as_current_span(
+                'TRANSACTION duckdb', kind=SpanKind.CLIENT,
+                attributes={'db.system.name': 'duckdb',
+                            'db.operation.name': 'TRANSACTION'}), self._lock:
             connection = self._live()
             connection.execute('BEGIN TRANSACTION')
             try:
@@ -158,7 +198,7 @@ class Store:
 
     def execute(self, sql: str, parameters: Optional[Sequence[Any]] = None):
         """Run one statement. Errors propagate — this is not a read layer."""
-        with self._lock:
+        with _statement(sql, self._role), self._lock:
             if parameters is None:
                 return self._live().execute(sql)
             return self._live().execute(sql, list(parameters))
@@ -174,20 +214,20 @@ class Store:
         """
         if not rows:
             return
-        with self._lock:
+        with _statement(sql, self._role, len(rows)), self._lock:
             self._live().executemany(sql, [list(row) for row in rows])
 
     def query(self, sql: str,
               parameters: Optional[Sequence[Any]] = None) -> List[tuple]:
         """Run one statement and materialise its rows as tuples."""
-        with self._lock:
+        with _statement(sql, self._role), self._lock:
             if parameters is None:
                 return self._live().execute(sql).fetchall()
             return self._live().execute(sql, list(parameters)).fetchall()
 
     def arrow(self, sql: str, parameters: Optional[Sequence[Any]] = None):
         """Run one statement and materialise its rows as an Arrow table."""
-        with self._lock:
+        with _statement(sql, self._role), self._lock:
             # ``sql`` rather than ``execute``: DuckDB 2 copies the rows once
             # more when a DB-API result is read as Arrow.
             return self._live().sql(
@@ -225,7 +265,7 @@ class Store:
         if not rows:
             return
         incoming = pyarrow.table(dict(zip(columns, zip(*rows))))
-        with self._lock:
+        with _statement(sql, self._role, len(rows)), self._lock:
             connection = self._live()
             # DuckDB 2 refuses ``register`` while an earlier result is unread
             # (a ``fetchone`` leaves one); its reader is done with it.
@@ -276,6 +316,8 @@ class ReadView(Store):
     ``ConfigurationManager.writing()`` has yet to commit. A job that reads what
     it is about to write must stay on :meth:`Store.query`.
     """
+
+    _role = 'reader'
 
     def __init__(self, owner: Store, connection):
         self.path = owner.path

@@ -11,6 +11,7 @@ dependencies = [
     # a TIMESTAMPTZ column costs 8x in rows and nothing in Arrow.
     "pyarrow>=17.0.0",
     "logfmt-logger==0.1.2",
+    "opentelemetry-api>=1.44.0",
 ]
 
 [tool.uv.sources]

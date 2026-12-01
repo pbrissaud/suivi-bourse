@@ -31,11 +31,7 @@ dependencies = [
     # The agent's interface (ADR-0040, issue #749). It is mounted **inside** this
     # process, on the one socket, beside the Flask app — so it adds a reader and
     # not a service. It is the heaviest line here and the tail is worth naming:
-    # pydantic, starlette, sse-starlette, httpx2, jsonschema, pyjwt[crypto] and
-    # `opentelemetry-api`. That last one is a protocol library's transitive
-    # dependency and **not the Prometheus exporter coming back** (ADR-0033):
-    # nothing in this app emits a span or a metric, and the read that used to be
-    # a gauge is still the health body and the runtime tab.
+    # pydantic, starlette, sse-starlette, httpx2, jsonschema and pyjwt[crypto].
     "mcp>=2.1.0",
     # Named because `mcp_server.reading()` imports it (#958): it holds each
     # answer to the schema the tool publishes before the SDK does, with the
@@ -46,6 +42,17 @@ dependencies = [
     # like uvicorn: `agent_routes` subclasses its event stream, and the stream's
     # `sdk_version` is held to the front's `ai` major.
     "pydantic-ai-slim[mcp,ui,openai,anthropic]==2.61.0",
+    # Traces, metrics and logs pushed over OTLP/HTTP when a collector is named
+    # (`application/telemetry.py`). Pushed, never served: there is still no
+    # `/metrics` (ADR-0033). The members below `app` take the API alone, which
+    # is a no-op until the boot installs this SDK.
+    "opentelemetry-api>=1.44.0",
+    "opentelemetry-sdk>=1.44.0",
+    "opentelemetry-exporter-otlp-proto-http>=1.44.0",
+    "opentelemetry-instrumentation-asgi>=0.65b0",
+    "opentelemetry-instrumentation-flask>=0.65b0",
+    "opentelemetry-instrumentation-urllib>=0.65b0",
+    "opentelemetry-instrumentation-system-metrics>=0.65b0",
 ]
 
 [tool.uv.sources]

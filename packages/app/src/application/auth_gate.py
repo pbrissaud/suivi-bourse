@@ -33,13 +33,35 @@ from typing import Awaitable, Callable, Iterable, Mapping, Optional, Tuple
 from itsdangerous import BadSignature, TimestampSigner
 from werkzeug.http import parse_cookie
 from logfmt_logger import getLogger
+from opentelemetry import metrics, trace
 
 from application import access_tokens
 from application import auth_rules
 from application import instants
 from application import store_steps
+from application import telemetry
 
 logger = getLogger('auth')
+
+_sign_ins = metrics.get_meter(__name__).create_counter(
+    'suivi_bourse.auth.sign_ins', unit='{attempt}',
+    description='PIN sign-in attempts, by outcome')
+
+
+#: The gate's own routes, the only ``/auth`` paths a span is named after.
+AUTH_PATHS = frozenset({'/auth/status', '/auth/pin', '/auth/logout', '/auth/enable',
+                        '/auth/change', '/auth/disable', '/auth/lifetime'})
+
+
+def _decided(decision: str) -> None:
+    """Say on the request's span how the gate let it through, or did not."""
+    trace.get_current_span().set_attribute('suivi_bourse.auth.decision', decision)
+
+
+def _signed_in(outcome: str) -> None:
+    _sign_ins.add(1, {'suivi_bourse.auth.outcome': outcome})
+    trace.get_current_span().add_event('sign_in', {'suivi_bourse.auth.outcome': outcome})
+
 
 COOKIE = 'sb_session'
 #: The sliding expiry re-signs a cookie at most this often, so a session locks
@@ -188,28 +210,36 @@ class Gate:
 
         path = scope.get('path', '')
         if path == '/auth' or path.startswith('/auth/'):
+            _decided('auth')
+            telemetry.name_route(scope.get('method'),
+                                 path if path in AUTH_PATHS else '/auth/{unknown}')
             await self._auth(scope, receive, send, path)
             return
         if not state.enabled:
+            _decided('no_pin')
             await self.inner(scope, receive, send)
             return
 
         reading = scope.get('method') in ('GET', 'HEAD')
         # The product's icons (#1337) are read by the browser's tab before the
         # PIN screen has a session: without them it caches the index page as
-        # the favicon and keeps it after login.
+        # the favicon and keeps it after login. ``/api/telemetry`` is one boolean
+        # the page asks before it knows whether it is signed in.
         public = path.startswith('/assets/') or path in (
             '/health', '/healthz', '/readyz', '/api/theme.css', '/favicon.svg', '/favicon-32.png',
-            '/apple-touch-icon.png')
+            '/apple-touch-icon.png', '/api/telemetry')
         if reading and public:
+            _decided('public')
             await self.inner(scope, receive, send)
             return
 
         bearer = _bearer(scope)
         if path.startswith('/mcp'):
             if await self._token_opens(bearer, 'mcp'):
+                _decided('token')
                 await self.inner(scope, receive, send)
                 return
+            _decided('refused')
             await _problem(send, 401, 'Unauthorized',
                            'A bearer token is needed here.',
                            headers=[(b'www-authenticate', b'Bearer')])
@@ -221,6 +251,7 @@ class Gate:
         # the cookie beside it may still be good.
         tokens = path == '/api/tokens' or path.startswith('/api/tokens/')
         if api and not tokens and await self._token_opens(bearer, 'api'):
+            _decided('token')
             await self.inner(scope, receive, send)
             return
 
@@ -230,12 +261,15 @@ class Gate:
             stale = self.now() - signed_at >= RESIGN_AFTER
             if stale and _header(scope, BACKGROUND) != '1':
                 send = _with_cookie(send, self._cookie(scope, state, sid))
+            _decided('session')
             await self.inner(scope, receive, send)
             return
 
         if api or not reading:
+            _decided('refused')
             await _unauthorized(send)
             return
+        _decided('pin_screen')
         await self._index(send)
 
     # ------------------------------------------------------------------ #
@@ -358,9 +392,11 @@ class Gate:
         ip = _client(scope)
         admission = self.throttle.enter(ip)
         if not admission.admitted:
+            _signed_in('throttled')
             await _too_many(send, admission.retry_after)
             return
         if not await self._verify(body.get('pin'), state.pin_hash):
+            _signed_in('wrong')
             wait = self.throttle.wait(ip)
             await _problem(
                 send, 401, 'Wrong code', remaining=admission.remaining,
@@ -368,6 +404,7 @@ class Gate:
                 headers=[(b'retry-after', str(wait).encode())] if wait else ())
             return
         self.throttle.succeeded(ip)
+        _signed_in('ok')
         # Signed with the state the code was checked against: a PIN changed in
         # the meantime rotated the secret, and this cookie dies with the old one.
         await _json(send, 200, {'enabled': True, 'authenticated': True},

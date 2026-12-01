@@ -15,8 +15,11 @@ from datetime import datetime, timezone
 from typing import (Any, Dict, Iterator, List, Mapping, Optional, Sequence,
                     Tuple, Type)
 
+from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED, EVENT_JOB_MISSED
 from apscheduler.executors.pool import ThreadPoolExecutor
 from apscheduler.schedulers.background import BackgroundScheduler
+from opentelemetry import metrics, trace
+from opentelemetry.trace import Status, StatusCode
 
 from application import instants, job_history
 from application.jobs import base
@@ -83,10 +86,41 @@ def build(config_manager, recorder=None,
     return Jobs(JobContext(config_manager, **kwargs), classes)
 
 
+_tracer = trace.get_tracer(__name__)
+_firings = metrics.get_meter(__name__).create_counter(
+    'suivi_bourse.scheduler.firings', unit='{firing}',
+    description='Scheduler entries fired, by entry and outcome (missed included)')
+_OUTCOMES = {EVENT_JOB_EXECUTED: 'executed', EVENT_JOB_ERROR: 'error',
+             EVENT_JOB_MISSED: 'missed'}
+
+
+def _fired(event) -> None:
+    """One firing of an entry, as a span from its due time to now, and a count.
+
+    The pass's own span says *what* ran; this one says *which entry* fired it
+    and how late — the day turn and an after-write replay are the same job.
+    A missed firing has no pass at all, and this is its only trace.
+    """
+    outcome = _OUTCOMES.get(event.code, 'other')
+    attributes = {'suivi_bourse.scheduler.entry': event.job_id,
+                  'suivi_bourse.scheduler.outcome': outcome}
+    _firings.add(1, attributes)
+    due = event.scheduled_run_time
+    span = _tracer.start_span(
+        f'scheduler fire {event.job_id}', attributes=attributes,
+        start_time=int(due.timestamp() * 1e9) if due is not None else None)
+    if outcome != 'executed':
+        span.set_status(Status(StatusCode.ERROR, outcome))
+    span.end()
+
+
 def build_scheduler(pool_size: int) -> BackgroundScheduler:
     """The process's scheduler, its pool sized for the held symbols (#851)."""
-    return BackgroundScheduler(
+    scheduler = BackgroundScheduler(
         executors={'default': ThreadPoolExecutor(pool_size)})
+    scheduler.add_listener(
+        _fired, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR | EVENT_JOB_MISSED)
+    return scheduler
 
 
 def register(scheduler, jobs: Jobs, dials: Mapping[str, Any]) -> None:
