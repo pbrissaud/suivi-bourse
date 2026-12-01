@@ -1,5 +1,6 @@
 """The market edge: the one module that talks to yfinance (issue #846)."""
 
+import functools
 import math
 import time
 from datetime import date, datetime, timezone, time as time_of_day
@@ -9,6 +10,8 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 from logfmt_logger import getLogger
+from opentelemetry import metrics, trace
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from urllib3 import exceptions as u_exceptions
 from yfinance.exceptions import YFRateLimitError
 
@@ -23,6 +26,65 @@ logger = getLogger("market")
 INTERACTIVE_TIMEOUT_S = 4
 SEARCHED_TYPES = frozenset({'EQUITY', 'ETF', 'MUTUALFUND', 'CRYPTOCURRENCY'})
 SEARCH_LINES = 8
+
+_tracer = trace.get_tracer(__name__)
+_meter = metrics.get_meter(__name__)
+_calls = _meter.create_counter(
+    'suivi_bourse.market.calls', unit='{call}',
+    description='Calls to Yahoo Finance, by operation and outcome')
+_call_duration = _meter.create_histogram(
+    'suivi_bourse.market.duration', unit='s',
+    description='How long one call to Yahoo Finance took, retries included')
+_rate_limits = _meter.create_counter(
+    'suivi_bourse.market.rate_limits', unit='{response}',
+    description='Rate-limit answers from Yahoo Finance')
+
+
+def _answered(result) -> bool:
+    """``None`` and ``(None, None)`` are this module's *Yahoo did not answer*."""
+    if isinstance(result, tuple):
+        return result[0] is not None
+    return result is not None
+
+
+def _observed(operation: str):
+    """One public call as a CLIENT span, a count and a duration.
+
+    yfinance talks through curl_cffi, which no instrumentation patches, so the
+    edge is drawn here — around each function, retries and back-off included.
+    """
+    def decorate(fn):
+        @functools.wraps(fn)
+        def observed(*args, **kwargs):
+            subject = args[0] if args else next(iter(kwargs.values()), '')
+            attributes = {'suivi_bourse.market.operation': operation,
+                          'server.address': 'finance.yahoo.com'}
+            started = time.monotonic()
+            outcome = 'error'
+            with _tracer.start_as_current_span(
+                    f'yahoo {operation}', kind=SpanKind.CLIENT,
+                    attributes={**attributes,
+                                'suivi_bourse.symbol': str(subject)}) as span:
+                try:
+                    result = fn(*args, **kwargs)
+                    outcome = 'ok' if _answered(result) else 'no_answer'
+                    if outcome == 'no_answer':
+                        span.set_status(Status(StatusCode.ERROR, 'no answer'))
+                    return result
+                finally:
+                    span.set_attribute('suivi_bourse.market.outcome', outcome)
+                    measured = {**attributes, 'suivi_bourse.market.outcome': outcome}
+                    _calls.add(1, measured)
+                    _call_duration.record(time.monotonic() - started, measured)
+        return observed
+    return decorate
+
+
+def _rate_limited(symbol: str, attempt: int) -> None:
+    """Said on the call's span and counted, whatever the retry decides."""
+    trace.get_current_span().add_event(
+        'rate_limited', {'suivi_bourse.symbol': symbol, 'attempt': attempt})
+    _rate_limits.add(1)
 
 
 def as_quoted(value) -> float:
@@ -42,6 +104,7 @@ def as_quoted(value) -> float:
     return float(str(narrowed)) if float(narrowed) == value else value
 
 
+@_observed('latest_quote')
 def latest_quote(symbol: str,
                  max_retries: int = 3) -> Tuple[Optional[float], Optional[dict]]:
     """The newest close of one symbol and its attributes, or ``(None, None)``."""
@@ -70,6 +133,7 @@ def latest_quote(symbol: str,
                 ticker.info, getattr(ticker, 'history_metadata', None))
             return last_quote, info
         except YFRateLimitError:
+            _rate_limited(symbol, attempt)
             if attempt < max_retries - 1:
                 wait_time = 2 ** (attempt + 1)
                 logger.warning(
@@ -173,6 +237,7 @@ def _session_closes(ticker, start: datetime,
             if not pd.isna(close) and idx.date() < cutoff}
 
 
+@_observed('price_history')
 def price_history(symbol: str, start: datetime, end: datetime,
                   delay: float,
                   max_retries: int = 3,
@@ -244,6 +309,7 @@ def price_history(symbol: str, start: datetime, end: datetime,
             return market_info.as_printed(prices, splits), splits
 
         except YFRateLimitError:
+            _rate_limited(symbol, attempt)
             if attempt < max_retries - 1:
                 wait_time = delay * (2 ** attempt)
                 logger.warning(
@@ -261,6 +327,7 @@ def price_history(symbol: str, start: datetime, end: datetime,
     return None, None
 
 
+@_observed('pair_rate')
 def pair_rate(pair: str) -> Optional[float]:
     """The newest close of one currency pair, or ``None``."""
     try:
@@ -274,6 +341,7 @@ def pair_rate(pair: str) -> Optional[float]:
     return as_quoted(closes.iloc[-1]) if not closes.empty else None
 
 
+@_observed('pair_series')
 def pair_series(pair: str, start: date, end: date) -> Dict[date, float]:
     """The pair's **daily** closes over ``[start, end]``."""
     history = yf.Ticker(pair).history(start=start, end=end, interval='1d')
@@ -294,6 +362,7 @@ def pair_series(pair: str, start: date, end: date) -> Dict[date, float]:
     return series
 
 
+@_observed('symbol_attributes')
 def symbol_attributes(symbol: str) -> Optional[dict]:
     """One symbol's attributes, asked for on their own, or ``None``."""
     try:
@@ -307,6 +376,7 @@ def symbol_attributes(symbol: str) -> Optional[dict]:
             'exchangeTimezoneName': market_info.exchange_timezone_name_of(raw)}
 
 
+@_observed('search')
 def search_securities(query: str) -> Optional[List[dict]]:
     """Yahoo's securities for what was typed, or ``None`` when it did not answer.
 

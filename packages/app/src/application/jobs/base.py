@@ -16,6 +16,7 @@ what every trigger fires.
 held symbol): each member is its own scheduled entry, arms itself again after
 its pass, and the family keeps the set of entries in step with the members.
 """
+import contextvars
 import logging
 import threading
 from contextlib import nullcontext
@@ -84,8 +85,9 @@ def _announce(ctx, job: str, member: Optional[str], run) -> None:
     standing, may be pushed to a channel; a sender can take seconds, so it never
     holds the job. The thread swallows its own errors (``notifications``).
     """
-    threading.Thread(target=notifications.after_pass,
-                     args=(ctx, job, member, run), daemon=True,
+    threading.Thread(target=contextvars.copy_context().run,
+                     args=(notifications.after_pass, ctx, job, member, run),
+                     daemon=True,
                      name='notifications').start()
 
 

@@ -19,6 +19,8 @@ from typing import Any, Optional
 
 import httpx2
 from logfmt_logger import getLogger
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind
 
 from application import agent
 
@@ -107,8 +109,25 @@ def models(config: dict, transport: Optional[httpx2.BaseTransport] = None) -> li
     return listed
 
 
+_tracer = trace.get_tracer(__name__)
+
+
 def _fetch(url: str, headers: dict, transport) -> httpx2.Response:
-    """The answer, read whole within :data:`TIMEOUT` and :data:`MAX_BODY`."""
+    """The answer, read whole within :data:`TIMEOUT` and :data:`MAX_BODY`.
+
+    httpx2 is a fork no instrumentation patches: its CLIENT span is drawn here,
+    with the address and never the key in the headers.
+    """
+    with _tracer.start_as_current_span(
+            'GET', kind=SpanKind.CLIENT,
+            attributes={'http.request.method': 'GET',
+                        'url.full': url.split('?', 1)[0]}) as span:
+        answer = _fetch_whole(url, headers, transport)
+        span.set_attribute('http.response.status_code', answer.status_code)
+        return answer
+
+
+def _fetch_whole(url: str, headers: dict, transport) -> httpx2.Response:
     deadline = time.monotonic() + TIMEOUT
     with httpx2.Client(timeout=TIMEOUT, transport=transport) as client:
         with client.stream('GET', url, headers=headers) as streamed:

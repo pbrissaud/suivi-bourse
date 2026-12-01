@@ -25,6 +25,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
 from logfmt_logger import getLogger
+from opentelemetry import metrics, trace
+from opentelemetry.trace import SpanKind
 
 from application import advisories
 from application import instants
@@ -32,6 +34,11 @@ from application import job_history
 from application import notification_senders as senders
 
 logger = getLogger("notifications")
+
+_tracer = trace.get_tracer(__name__)
+_sent = metrics.get_meter(__name__).create_counter(
+    'suivi_bourse.notifications.sent', unit='{notice}',
+    description='Notices handed to an outbound channel, by kind and outcome')
 
 #: The scope of a failing job; the others are advisory kinds.
 JOB_FAILED = 'job_failed'
@@ -242,8 +249,21 @@ def remove(opened, identifier: str) -> None:
 
 def deliver(channel: Channel, notice: senders.Notice) -> None:
     """Send one notice through one channel; ``SendError`` says why not."""
-    senders.send(channel.kind, channel.target, channel.secret, channel.options,
-                 notice)
+    attributes = {'suivi_bourse.channel.kind': channel.kind,
+                  'suivi_bourse.notice.kind': notice.kind or 'none'}
+    outcome = 'error'
+    with _tracer.start_as_current_span(
+            f'notify {channel.kind}', kind=SpanKind.CLIENT,
+            attributes={**attributes, 'suivi_bourse.channel.id': channel.id}):
+        try:
+            senders.send(channel.kind, channel.target, channel.secret,
+                         channel.options, notice)
+            outcome = 'sent'
+        except senders.SendError:
+            outcome = 'refused'
+            raise
+        finally:
+            _sent.add(1, {**attributes, 'suivi_bourse.notice.outcome': outcome})
 
 
 def probe_notice(channel: Channel) -> senders.Notice:
@@ -277,6 +297,7 @@ def _notices(advisory: advisories.Advisory) -> Dict[str, senders.Notice]:
             for lang, text in (advisory.texts or {}).items()}
 
 
+@_tracer.start_as_current_span('notifications sweep')
 def sweep(manager, recorder, release: Optional[Dict[str, str]] = None,
           now: Optional[datetime] = None) -> List[advisories.Advisory]:
     """Push the ``user`` advisories that started standing since the last sweep.
@@ -346,6 +367,7 @@ def job_failed(manager, job: str, member: Optional[str], error: Optional[str],
     return True
 
 
+@_tracer.start_as_current_span('notifications after pass')
 def after_pass(ctx, job: str, member: Optional[str], run) -> None:
     """Run after every job pass, **off the job's thread**; swallows everything."""
     try:

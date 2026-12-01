@@ -42,6 +42,51 @@ seul avertissement au démarrage. `SB_VERSION`, `SB_CONFIG_DIR`, `SB_UID`,
 La plupart de ces noms viennent de la version 4. Voir
 [Venir de la v4](./coming-from-v4.mdx).
 
+
+## OpenTelemetry {#opentelemetry}
+
+SuiviBourse peut envoyer ses traces, ses métriques et ses journaux à un
+collecteur OpenTelemetry en OTLP/HTTP. C’est désactivé tant que vous ne nommez
+pas de collecteur :
+
+```bash
+docker run -d \
+  --name suivi-bourse \
+  -v suivi-bourse:/data \
+  -e OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \
+  -p 8080:8080 \
+  ghcr.io/pbrissaud/suivi-bourse:5
+```
+
+Les autres variables `OTEL_*` standard s’appliquent : `OTEL_SERVICE_NAME` (par
+défaut `suivi-bourse`), `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_EXPORTER_OTLP_HEADERS`,
+`OTEL_TRACES_SAMPLER`, `OTEL_METRIC_EXPORT_INTERVAL`, et
+`OTEL_SDK_DISABLED=true` pour le désactiver à nouveau.
+
+Ce qui est envoyé :
+
+- **Traces** : un span par requête HTTP (les pages, l’API, l’agent et `/mcp`),
+  nommé d’après sa route ; un span par passage de tâche (collecte des cours,
+  rattrapage, performance, ingestion), avec en dessous chaque requête DuckDB,
+  chaque appel à Yahoo Finance, chaque requête HTTP sortante et chaque
+  notification ; les tours de l’agent, ses appels au modèle et à ses outils,
+  selon les conventions sémantiques GenAI.
+- **Traces du navigateur** : chargements de page, clics, changements de page,
+  chaque requête et chaque erreur non rattrapée, relayés par l’application
+  (`/api/telemetry/v1/traces`) et reliés aux spans du serveur.
+- **Métriques** : durées HTTP, passages et durées des tâches par issue, durées
+  des requêtes, appels et limitations de débit de Yahoo Finance, notifications,
+  connexions, consommation de jetons, taille du grand livre et de la base,
+  processus et machine.
+- **Journaux** : chaque ligne de journal, rattachée au span où elle a été écrite.
+
+Les questions et les réponses de l’agent restent hors des traces : seule leur
+forme est envoyée. Mettez `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true` pour les inclure ;
+la requête des adresses appelées est alors gardée aussi, c’est là que la
+recherche web place la question. Le texte des requêtes DuckDB est envoyé, jamais
+les valeurs qui y sont liées. Un clic porte le libellé du lien ou du bouton
+cliqué, jamais le texte d’une cellule de tableau.
+
 ## Réglages dans l’application {#in-app-settings}
 
 Tout le reste vit dans la base de données et se change dans l’application, sous

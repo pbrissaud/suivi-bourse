@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient } from '@tanstack/react-query'
 
 import { App } from '@/app'
+import { authFetch } from '@/lib/api'
 import { pollLiveReads } from '@/lib/live'
 import { watchInput } from '@/lib/session'
 import { createAppRouter } from '@/router'
@@ -28,8 +29,19 @@ const queryClient = new QueryClient({
 pollLiveReads(queryClient)
 watchInput()
 
+const router = createAppRouter()
+
+// Traces only when a collector is configured: the bundle is fetched then, and
+// never otherwise.
+authFetch('/api/telemetry')
+  .then((answer) => (answer.ok ? answer.json() : null))
+  .then((said: { enabled?: boolean } | null) => {
+    if (said?.enabled) return import('@/lib/telemetry').then((m) => m.startTelemetry(router))
+  })
+  .catch(() => {})
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App router={createAppRouter()} queryClient={queryClient} />
+    <App router={router} queryClient={queryClient} />
   </StrictMode>,
 )

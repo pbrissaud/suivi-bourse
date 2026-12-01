@@ -1,4 +1,5 @@
 """The one outbound GET the app makes on a click: a timeout and a size cap."""
+import contextvars
 import http.client
 import socket
 import threading
@@ -29,7 +30,8 @@ def bounded_get(url: str, max_bytes: int, timeout: float = 5) -> bytes:
         except BaseException as exc:  # handed to the caller as it was raised
             answer['error'] = exc
 
-    worker = threading.Thread(target=fetch, name='bounded_get', daemon=True)
+    worker = threading.Thread(target=contextvars.copy_context().run,
+                              args=(fetch,), name='bounded_get', daemon=True)
     worker.start()
     worker.join(timeout)
     if worker.is_alive():

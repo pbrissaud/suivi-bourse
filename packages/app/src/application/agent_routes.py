@@ -20,6 +20,7 @@ from uuid import uuid4
 import anyio
 from logfmt_logger import getLogger
 from pydantic import ValidationError
+from opentelemetry import trace
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
@@ -204,6 +205,7 @@ def build_app(runtime, mcp, release_checker=None) -> Starlette:
         thread_id = raw.get('id')
         if not agent_threads.valid_id(thread_id):
             return _error(400, "'id' is 1 to 64 letters, digits, '_' or '-'.")
+        trace.get_current_span().set_attribute('gen_ai.conversation.id', thread_id)
         asked_id, asked_model = raw.get('provider_id'), raw.get('model')
         for name, value in (('provider_id', asked_id), ('model', asked_model)):
             if value is not None and not isinstance(value, str):

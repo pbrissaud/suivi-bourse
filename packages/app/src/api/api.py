@@ -18,7 +18,7 @@ from api.problem import (
 )
 from api import (
     accounts, agent, events, export, jobs, notifications, portfolio, profile,
-    proposals, settings, system,
+    proposals, settings, system, telemetry,
 )
 
 logger = getLogger("api.api")
@@ -30,7 +30,7 @@ SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 # Nested, never siblings: a child of `api_bp` inherits its origin guard and
 # its problem+json handler, and a sibling would silently have neither.
 for _domain in (portfolio, accounts, events, export, system, jobs, settings,
-                agent, profile, proposals, notifications):
+                agent, profile, proposals, notifications, telemetry):
     api_bp.register_blueprint(_domain.bp)
 
 

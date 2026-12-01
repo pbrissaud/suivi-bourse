@@ -21,6 +21,9 @@ from datetime import datetime, timedelta, timezone
 from typing import (Any, Deque, Dict, Iterable, Iterator, List, Optional, Set,
                     Tuple)
 
+from opentelemetry import metrics, trace
+from opentelemetry.trace import Status, StatusCode
+
 from application import instants
 
 SCRAPE = 'scrape'
@@ -367,22 +370,49 @@ class Run:
         self.outcome, self.error = outcome, error
 
 
+_tracer = trace.get_tracer(__name__)
+_meter = metrics.get_meter(__name__)
+_passes = _meter.create_counter(
+    'suivi_bourse.job.passes', unit='{pass}',
+    description='Job passes, by job and outcome')
+_duration = _meter.create_histogram(
+    'suivi_bourse.job.duration', unit='s',
+    description='How long one job pass took')
+
+
 @contextmanager
 def timed(history: JobHistory, job: str,
           symbol: Optional[str] = None) -> Iterator[Run]:
-    """Time one pass, capture its log lines, and record it — raising or not."""
+    """Time one pass, capture its log lines, and record it — raising or not.
+
+    Every pass of every job comes through here, so here is its span — the root
+    of whatever the pass reads, fetches and writes — and its two metrics.
+    """
     run = Run()
     at = datetime.now(timezone.utc)
     started = time.monotonic()
-    with capturing() as lines:
+    attributes = {'suivi_bourse.job': job}
+    if symbol is not None:
+        attributes['suivi_bourse.symbol'] = symbol
+    with _tracer.start_as_current_span(
+            f'job {job}', attributes=attributes) as span, \
+            capturing() as lines:
         try:
             yield run
         except BaseException as exc:
             run.settle(ERROR, f"{type(exc).__name__}: {exc}")
             raise
         finally:
+            duration = time.monotonic() - started
+            span.set_attribute('suivi_bourse.job.outcome', run.outcome)
+            if run.outcome == ERROR:
+                span.set_status(Status(StatusCode.ERROR, run.error))
+            measured = {'suivi_bourse.job': job,
+                        'suivi_bourse.job.outcome': run.outcome}
+            _passes.add(1, measured)
+            _duration.record(duration, measured)
             history.record(job, symbol, Pass(
-                at=at, duration=time.monotonic() - started,
+                at=at, duration=duration,
                 outcome=run.outcome, error=run.error,
                 lines=tuple(lines.lines), overflow=lines.overflow))
 

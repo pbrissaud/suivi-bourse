@@ -50,6 +50,8 @@ MANAGED_LOGGERS = (
     'market',
     'agent', 'auth',
     'update_check', 'api.system', 'notifications',
+    # uvicorn's own, handed to the OpenTelemetry log export (``telemetry``).
+    'uvicorn',
 )
 
 

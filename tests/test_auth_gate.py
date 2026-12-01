@@ -538,7 +538,9 @@ def _routes(flask_app):
 OPEN = {('GET', '/health'), ('HEAD', '/health'),
         ('GET', '/healthz'), ('HEAD', '/healthz'),
         ('GET', '/readyz'), ('HEAD', '/readyz'),
-        ('GET', '/api/theme.css'), ('HEAD', '/api/theme.css')}
+        ('GET', '/api/theme.css'), ('HEAD', '/api/theme.css'),
+        # One boolean the page asks before it knows whether it is signed in.
+        ('GET', '/api/telemetry'), ('HEAD', '/api/telemetry')}
 
 
 def _serving(runtime, wrap):
