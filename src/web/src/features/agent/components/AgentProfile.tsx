@@ -136,7 +136,16 @@ export function useProposals(
  * `onDecided` is for a list the decided card leaves (#1621): its buttons go
  * with it, so the list says where the focus lands.
  */
-export function FactCard({ proposal, onDecided }: { proposal: Proposal; onDecided?: () => void }) {
+export function FactCard({
+  proposal,
+  onDecided,
+  named = false,
+}: {
+  proposal: Proposal
+  onDecided?: () => void
+  /** Away from the thread that asked (the Memory page, #1724): the value says its fact. */
+  named?: boolean
+}) {
   const { t, locale } = useI18n()
   const f = useFormatters()
   const client = useQueryClient()
@@ -166,7 +175,7 @@ export function FactCard({ proposal, onDecided }: { proposal: Proposal; onDecide
   // The owner's own screen: an income is confirmed on its amount, which only
   // the model is never sent back.
   const income = proposal.key === 'income' ? (proposal.value as IncomeValue) : null
-  const named = income
+  const said = income
     ? t('agent.fact.income', { amount: f.currency(income.amount, income.currency) })
     : t(label.key, label.values)
   // A refusal the card cannot outlive (a project forgotten since, no reporting
@@ -175,6 +184,12 @@ export function FactCard({ proposal, onDecided }: { proposal: Proposal; onDecide
     decide.error instanceof ApiProblem && decide.error.detail
       ? decide.error.detail
       : t('agent.fact.failed')
+  const withName = named ? namedValue(t, locale, proposal.key, proposal.value) : null
+  const question = withName
+    ? t('agent.memory.ask', { label: withName })
+    : t(proposal.key === 'project' ? 'agent.fact.ask.project' : 'agent.fact.ask', {
+        label: said,
+      })
 
   return (
     // Polite: the decision replaces the buttons, and is said once it has. The
@@ -187,11 +202,7 @@ export function FactCard({ proposal, onDecided }: { proposal: Proposal; onDecide
     >
       {proposal.status === 'ready' ? (
         <>
-          <p className="text-prose">
-            {t(proposal.key === 'project' ? 'agent.fact.ask.project' : 'agent.fact.ask', {
-              label: named,
-            })}
-          </p>
+          <p className="text-prose">{question}</p>
           <div className="flex flex-wrap gap-2">
             <Button
               className="min-h-11"
@@ -217,7 +228,7 @@ export function FactCard({ proposal, onDecided }: { proposal: Proposal; onDecide
         </>
       ) : (
         <p className="text-prose">
-          {named} ·{' '}
+          {said} ·{' '}
           <span className="text-muted-foreground">{t(`agent.fact.${proposal.status}`)}</span>
         </p>
       )}
@@ -228,6 +239,32 @@ export function FactCard({ proposal, onDecided }: { proposal: Proposal; onDecide
 interface IncomeValue {
   amount: number
   currency: string
+}
+
+/**
+ * A rate or a tolerance with its fact's name, « Tolérance au risque : Prudent »
+ * (#1724): where no conversation says which fact « Prudent » or « 30 % » is.
+ * `null` for the others, whose label names them already (« Revenu », a
+ * project's own name).
+ */
+function namedValue(
+  t: ReturnType<typeof useI18n>['t'],
+  locale: string,
+  key: string,
+  value: unknown,
+): string | null {
+  const label = factLabel(key, value, locale)
+  if (key === 'marginal_rate')
+    return t('agent.memory.fact', {
+      name: t('agent.memory.fact.rate'),
+      value: String(label.values?.rate),
+    })
+  if (key === 'risk_tolerance')
+    return t('agent.memory.fact', {
+      name: t('agent.profile.field.risk'),
+      value: t(label.key, label.values),
+    })
+  return null
 }
 
 // ---------------------------------------------------------------- profile --
@@ -311,8 +348,10 @@ export function ProfileLine() {
   )
 }
 
-function EntryLabel({ entry }: { entry: Entry }) {
+function EntryLabel({ entry, named = false }: { entry: Entry; named?: boolean }) {
   const { t, locale } = useI18n()
+  const withName = named ? namedValue(t, locale, entry.key, entry.value) : null
+  if (withName) return <>{withName}</>
   const label = factLabel(entry.key, entry.value, locale)
   return <>{t(label.key, label.values)}</>
 }
@@ -343,7 +382,8 @@ function ProfileValue({
 /**
  * One fact: its value, when it was confirmed, *Modifier* and *Oublier*. `row`
  * is the Memory page's ruled row (#1619): the date as a sub-line, the two as
- * text actions on the right, and the income named since no chip names it there.
+ * text actions on the right, and each value named since no chip or conversation
+ * names it there (#1724).
  */
 export function FactDetail({
   entry,
@@ -389,7 +429,7 @@ export function FactDetail({
     <>
       <p className="text-sm font-medium">
         {row && entry.key === 'income' ? `${t('agent.profile.income')} · ` : null}
-        <FactValue entry={entry} />
+        <FactValue entry={entry} named={row} />
       </p>
       <p className="text-xs text-muted-foreground">
         {t('agent.profile.confirmedOn', { date: f.date(entry.confirmed_at) })}
@@ -424,13 +464,13 @@ export function FactDetail({
 }
 
 /** The value in full: on the owner's own screen the income shows its amount. */
-function FactValue({ entry }: { entry: Entry }) {
+function FactValue({ entry, named }: { entry: Entry; named: boolean }) {
   const f = useFormatters()
   if (entry.key === 'income') {
     const income = entry.value as IncomeValue
     return <>{f.currency(income.amount, income.currency)}</>
   }
-  if (!entry.key.startsWith('project:')) return <EntryLabel entry={entry} />
+  if (!entry.key.startsWith('project:')) return <EntryLabel entry={entry} named={named} />
   return <ProjectAmount entry={entry} />
 }
 
