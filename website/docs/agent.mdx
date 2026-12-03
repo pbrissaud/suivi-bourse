@@ -31,6 +31,7 @@ Click **Stop** to interrupt the answer, or **Retry** if it stops on an error.
 | What would emptying my brokerage account cost today? | Simulates selling the account's lines |
 | Am I doing better than my comparison fund? | Reads the **Comparison** page |
 | How has my portfolio moved since January? | Reads your portfolio history |
+| What does my world ETF hold? | Searches the web, when web search is on |
 
 ## See which tools it used {#tools}
 
@@ -38,6 +39,11 @@ Each step of the agent appears as a line in the answer, for example **Reading
 your ledger.** or **Simulating a sale and its tax.** Click a line to see the
 **Call** and the **Result**. A step that fails says **The tool failed:** and the
 reason.
+
+With web search on, a search appears as **Searching the web.** The answer says
+what came from the web and cites the links it used. Web search is off until you
+give the address of your SearXNG: see
+[Web search](./set-up-the-agent.mdx#web-search).
 
 ## Add the events it proposes {#events}
 
@@ -151,6 +157,8 @@ Choose the **Period**: **1 month**, **This year**, **1 year** or **All**.
 - It does not give advice. It works from your data and simulates.
 - It cannot change your reporting currency, accounts or taxation models.
 - It reads text only.
+- It searches the web only through your own SearXNG, and only once you have
+  given its address.
 
 When the agent answers, your lines, accounts and ledger are sent to the
 provider of the model. With a model on your own network, they stay there.
