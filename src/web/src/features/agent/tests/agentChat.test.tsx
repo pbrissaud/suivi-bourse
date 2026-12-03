@@ -1352,6 +1352,50 @@ describe('a turn that did not complete (#1324)', () => {
     expect(fine.querySelector('[data-slot=trace-line]')).not.toHaveAttribute('data-status')
   })
 
+  it('draws a call the tool refused on purpose as refused, not as halted (#1719)', async () => {
+    switchedOn()
+    readBack({
+      failed: false,
+      messages: [
+        asked(QUESTION),
+        assistant(
+          {
+            type: 'tool-propose_setting',
+            toolCallId: 'refused',
+            state: 'output-error',
+            input: { key: 'base_currency', value: 'USD' },
+            errorText: "this setting is refused: 'base_currency' is not a setting",
+          },
+          {
+            type: 'tool-propose_setting',
+            toolCallId: 'store',
+            state: 'output-error',
+            input: { key: 'log_level', value: 'debug' },
+            errorText: 'the store could not record this proposal, so nothing is proposed: locked',
+          },
+        ),
+      ],
+    })
+    const { main } = await openPage('/agent/t1')
+
+    const refused = await within(main).findByRole('button', { name: /refusé$/ })
+    expect(refused.textContent).toBe('Proposition d’un changement de réglage. refusé')
+    const line = refused.querySelector('[data-slot=trace-line]')
+    expect(line).not.toHaveAttribute('data-status')
+    const mark = line?.querySelector('[data-slot=trace-icon]')
+    expect(mark).toHaveAttribute('aria-hidden', 'true')
+    expect(mark).not.toHaveClass('text-destructive')
+    fireEvent.click(refused)
+    expect(
+      await within(main).findByText(/^L’outil a refusé : this setting is refused/),
+    ).toBeInTheDocument()
+    expect(within(main).queryByText(/L’outil a échoué : this setting/)).toBeNull()
+
+    // A store fault is no refusal: it keeps the red cross.
+    const broken = within(main).getByRole('button', { name: /interrompu$/ })
+    expect(broken.querySelector('[data-slot=trace-line]')).toHaveAttribute('data-status', 'error')
+  })
+
   it('draws a stopped turn’s card after its partial text, as the stream did', async () => {
     switchedOn()
     proposalsReady()

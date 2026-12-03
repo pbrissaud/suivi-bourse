@@ -899,6 +899,8 @@
   "agent.tool.output": "Résultat",
   "agent.tool.failed": "L’outil a échoué : {reason}",
   "agent.tool.halted": "interrompu",
+  "agent.tool.refused": "refusé",
+  "agent.tool.refusedWhy": "L’outil a refusé : {reason}",
   "agent.tool.list_positions": "Lecture de vos lignes.",
   "agent.tool.get_portfolio_totals": "Lecture des totaux de votre portefeuille.",
   "agent.tool.get_portfolio_history": "Lecture de l’historique de votre portefeuille.",

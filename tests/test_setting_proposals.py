@@ -419,7 +419,8 @@ def test_a_refused_setting_reaches_the_model_in_words_and_records_nothing(
 
     first, second = [c['errorText'] for c in streamed
                      if c['type'] == 'tool-output-error']
-    assert "this setting is refused: 'base_currency' is not a setting" in first
+    # The opening the page reads to draw a refusal, not a failure (#1719).
+    assert first.startswith("this setting is refused: 'base_currency' is not a setting")
     assert 'the log level is one of' in second
     assert not any(c['type'] == 'error' for c in streamed)
     assert any(c['type'] == 'text-delta' for c in streamed)
@@ -435,8 +436,8 @@ def test_a_turn_is_told_a_value_is_out_of_range_and_proposes_one_in_range(
 
     refused, = [c['errorText'] for c in streamed
                 if c['type'] == 'tool-output-error']
-    assert 'this setting is refused: regular_interval must be at least 10' \
-        in refused
+    assert refused.startswith(
+        'this setting is refused: regular_interval must be at least 10')
     output, = [c['output'] for c in streamed
                if c['type'] == 'tool-output-available']
     assert (output['key'], output['previous'], output['value']) == (
