@@ -480,6 +480,18 @@ def bug_report_url(runtime, title: str, description: str, checker=None,
         title, description, runtime.build, jobs, errors, lines)
 
 
+def refusal(subject: str, reason: str) -> str:
+    """``this <subject> is refused: <reason>``, the words of a refusal by design.
+
+    A tool that refuses on purpose (a key outside the list, a report naming an
+    account) is not a tool that broke: the page reads this opening on the
+    call's error text and draws the line as *refused*, not as failed (#1719,
+    ``isRefusal`` in ``features/agent/lib/agentChat.ts``). A store fault or a
+    crash never opens this way. ``subject`` is one lowercase word.
+    """
+    return f"this {subject} is refused: {reason}"
+
+
 #: What ``propose_setting`` takes as ``value``: a level or a number as text,
 #: a number, a boolean, or the list of comparison funds. Order matters for
 #: the schema only; pydantic keeps the JSON type it is given.
@@ -533,7 +545,7 @@ def build_toolset(runtime, checker=None):
                     opened, key, value, main.current_log_level(), now)
                 proposal, = setting_proposals.read(opened, [proposal_id], now)
         except setting_proposals.InvalidSettingProposal as exc:
-            raise ToolFailed(f"this setting is refused: {exc}") from exc
+            raise ToolFailed(refusal('setting', str(exc))) from exc
         except (store_module.StoreUnavailable, duckdb.Error) as exc:
             raise ToolFailed(
                 f"the store could not record this proposal, so nothing is "
@@ -562,7 +574,7 @@ def build_toolset(runtime, checker=None):
         try:
             url = bug_report_url(runtime, title, description, checker)
         except bug_report.Refused as exc:
-            raise ToolFailed(f"this report is refused: {exc}.") from exc
+            raise ToolFailed(refusal('report', f'{exc}.')) from exc
         except (store_module.StoreUnavailable, duckdb.Error) as exc:
             raise ToolFailed(
                 f"the store could not say which accounts and securities a "

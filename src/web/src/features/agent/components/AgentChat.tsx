@@ -26,7 +26,7 @@ import { useChat } from '@ai-sdk/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import type { UIMessage } from 'ai'
-import { ChevronRight, History, SquarePen, X } from 'lucide-react'
+import { Ban, ChevronRight, History, SquarePen, X } from 'lucide-react'
 import { type ComponentProps, memo, useEffect, useMemo, useRef, useState } from 'react'
 import Markdown, { type Components, type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -77,6 +77,7 @@ import {
   errorSentence,
   exampleQuestions,
   getToolName,
+  isRefusal,
   isToolUIPart,
   pendingAnswer,
   textOf,
@@ -743,8 +744,11 @@ function ToolLine({ part, live }: { part: AgentToolPart; live: boolean }) {
   // Halted: the call failed, or a stop cut it off (the server closes it as
   // `interrupted`). Said in words and a mark too, never by the colour alone.
   const outcome = part.callProviderMetadata?.pydantic_ai?.outcome
+  // Refused: the tool said no on purpose and gave its reason (#1719). The
+  // agent relays it; nothing broke, so the line stays neutral.
+  const refused = part.state === 'output-error' && isRefusal(part.errorText)
   const failed =
-    part.state === 'output-error' ||
+    (part.state === 'output-error' && !refused) ||
     (toolRunning(part) && !live) ||
     outcome === 'interrupted' ||
     outcome === 'failed'
@@ -757,11 +761,16 @@ function ToolLine({ part, live }: { part: AgentToolPart; live: boolean }) {
             <TraceIcon className="text-destructive">
               <X />
             </TraceIcon>
+          ) : refused ? (
+            <TraceIcon>
+              <Ban />
+            </TraceIcon>
           ) : null}
           <TraceTitle className="overflow-visible whitespace-normal">
             {t(sentence.key, sentence.values)}
           </TraceTitle>
           {failed ? <span className="sr-only"> {t('agent.tool.halted')}</span> : null}
+          {refused ? <span className="sr-only"> {t('agent.tool.refused')}</span> : null}
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent className="flex flex-col gap-2 text-xs">
@@ -780,11 +789,19 @@ function ToolLine({ part, live }: { part: AgentToolPart; live: boolean }) {
         {part.state === 'output-error' ? (
           <>
             <p className="font-medium">{t('agent.tool.output')}</p>
-            <CodeBlock size="sm" variant="destructive">
-              <CodeBlockContent wrap>
-                {t('agent.tool.failed', { reason: part.errorText })}
-              </CodeBlockContent>
-            </CodeBlock>
+            {refused ? (
+              <CodeBlock size="sm">
+                <CodeBlockContent wrap>
+                  {t('agent.tool.refusedWhy', { reason: part.errorText })}
+                </CodeBlockContent>
+              </CodeBlock>
+            ) : (
+              <CodeBlock size="sm" variant="destructive">
+                <CodeBlockContent wrap>
+                  {t('agent.tool.failed', { reason: part.errorText })}
+                </CodeBlockContent>
+              </CodeBlock>
+            )}
           </>
         ) : null}
       </TraceCollapsibleContent>

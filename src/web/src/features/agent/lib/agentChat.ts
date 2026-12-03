@@ -269,3 +269,14 @@ export function exampleQuestions(
       : { key: 'agent.example.account', values: { account: labelOf(account) } },
   ]
 }
+
+/**
+ * A tool call that refused on purpose (#1719): a setting off the list, a bug
+ * report naming an account. The server words every such refusal
+ * `this <subject> is refused: <reason>` (`refusal` in
+ * `application/agent_diagnostics.py`, the MCP tools alike); a store fault, a
+ * crash or a stop never opens this way, and stays a failure.
+ */
+export function isRefusal(errorText: string | undefined): boolean {
+  return errorText !== undefined && /^this [a-z]+ is refused: /.test(errorText)
+}
