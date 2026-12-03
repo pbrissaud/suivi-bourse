@@ -50,7 +50,10 @@
  * operator.
  */
 import path from 'node:path'
-import ts from 'typescript'
+// TypeScript 7 ships no JavaScript compiler API; `@typescript/typescript6` is
+// Microsoft's package that keeps the 6.x API for tools like this one, while
+// `tsc` itself stays on 7.
+import ts from '@typescript/typescript6'
 import { describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
