@@ -8,7 +8,7 @@ Nothing here is registered on the ``/mcp`` server: a client the owner connects
 there never sees these tools (decided on 2026-11-20).
 """
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal, Optional, TypedDict
+from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
 
 import duckdb
 from pydantic import TypeAdapter, ValidationError
@@ -492,6 +492,12 @@ def refusal(subject: str, reason: str) -> str:
     return f"this {subject} is refused: {reason}"
 
 
+#: What ``propose_setting`` takes as ``value``: a level or a number as text,
+#: a number, a boolean, or the list of comparison funds. Order matters for
+#: the schema only; pydantic keeps the JSON type it is given.
+SettingValue = Union[bool, int, str, List[str]]
+
+
 def build_toolset(runtime, checker=None):
     """The toolset only the built-in agent gets, closed over ``runtime``.
 
@@ -514,8 +520,13 @@ def build_toolset(runtime, checker=None):
                 f"so it is withheld rather than served wrong: {exc}") from exc
         return answer
 
-    def propose_setting(key: str, value: Any) -> ProposedSetting:
+    def propose_setting(key: str, value: SettingValue) -> ProposedSetting:
         """**This toolset's only write**: a ``proposal`` row, ``ready``.
+
+        ``value`` is typed so the published schema names the shapes a setting
+        takes, an array among them: with ``Any`` it was ``{}``, and a model
+        that follows the schema wrapped ``benchmark_symbols`` in an object
+        (#1718). A value of no listed shape is a retry, not a refusal.
 
         No tool confirms or ignores it; only the app's
         ``/api/config/proposals/<id>/confirm`` applies the setting. A refusal

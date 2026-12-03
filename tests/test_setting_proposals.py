@@ -446,6 +446,51 @@ def test_a_turn_is_told_a_value_is_out_of_range_and_proposes_one_in_range(
     assert settings.read_all(runtime.store)['regular_interval'] == 120
 
 
+def test_the_tool_publishes_a_list_as_a_value_it_takes(
+        tmp_path, monkeypatch):
+    """#1718: with ``value: Any`` the schema was ``{}`` and a model that
+    follows it wrapped the funds in an object; the schema now says which
+    shapes a setting takes, an array of symbols among them."""
+    published = []
+
+    async def stream(messages, info):
+        published.extend(tool.parameters_json_schema
+                         for tool in info.function_tools
+                         if tool.name == 'propose_setting')
+        yield 'Nothing to propose.'
+    runtime = rich_runtime(tmp_path)
+    switched_on(runtime)
+    monkeypatch.setattr(agent, 'build_model', scripted(
+        FunctionModel(stream_function=stream)))
+    run(runtime, post('t1'))
+
+    value = published[0]['properties']['value']
+    shapes = {shape['type']: shape for shape in value['anyOf']}
+    assert set(shapes) == {'boolean', 'integer', 'string', 'array'}
+    assert shapes['array']['items'] == {'type': 'string'}
+
+
+def test_a_fund_wrapped_in_an_object_is_retried_and_a_list_is_proposed(
+        tmp_path, monkeypatch):
+    """The call staging saw (#1718) is sent back to the model to fix, not
+    refused for good, and the list that follows makes a ready card."""
+    runtime, streamed = turn(
+        tmp_path, monkeypatch,
+        ('benchmark_symbols', {'item': 'CSPX.AS'}),
+        ('benchmark_symbols', ['CSPX.AS']))
+
+    retried, = [c['errorText'] for c in streamed
+                if c['type'] == 'tool-input-error']
+    assert 'Input should be a valid array' in retried
+    assert not any(c['type'] == 'tool-output-error' for c in streamed)
+    output, = [c['output'] for c in streamed
+               if c['type'] == 'tool-output-available']
+    assert (output['key'], output['value'], output['status']) == (
+        'benchmark_symbols', ['CSPX.AS'], 'ready')
+    assert [status for _, status in rows(runtime.store)] == ['ready']
+    assert not any(c['type'] == 'error' for c in streamed)
+
+
 def test_the_tool_names_every_setting_it_takes_and_the_offered_funds():
     described = agent_diagnostics.PROPOSE_SETTING_DESCRIPTION
 
