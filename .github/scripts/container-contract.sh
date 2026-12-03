@@ -187,7 +187,7 @@ start "$BARE" -p "$BARE_WEB:8080"
 # next to the port actually in use is bound.
 start "$PORTS" -e SB_WEB_PORT=9090 -p "$PORTS_WEB:9090"
 
-# A v4 `.env` leftover: set, named at start-up, obeyed by nothing.
+# A v4 `.env` leftover: set, and obeyed by nothing.
 start "$LEGACY" -e SB_INGESTION_INTERVAL=42 -p "$LEGACY_WEB:8080"
 
 # --------------------------------------------------------------------------- #
@@ -277,15 +277,8 @@ esac
 wait_healthy "$BARE"
 ok 'the probe is in the image and it turns green'
 
-assertion '9 — a retired variable is named in the grouped notice and changes nothing'
+assertion '9 — a retired variable changes nothing'
 wait_serving "$LEGACY" "http://127.0.0.1:$LEGACY_WEB/health"
-# Anchored on the emitting function rather than on the sentence: `location=` is
-# a code identifier, the prose is not, and the installation fact (#709) mentions
-# the same variable name on another line. One line, from the one function whose
-# whole job is the grouped notice.
-named="$(docker logs "$LEGACY" 2>&1 | grep -c 'report_unread_environment.*SB_INGESTION_INTERVAL' || true)"
-[ "$named" -eq 1 ] \
-    || { dump "$LEGACY"; fail "assertion 9: the grouped notice named SB_INGESTION_INTERVAL $named time(s), expected exactly 1"; }
 code="$(http_code "http://127.0.0.1:$LEGACY_WEB/health")"
 [ "$code" = '200' ] || fail "assertion 9: with SB_INGESTION_INTERVAL set, /health answered $code"
 # "Changes nothing" is asserted rather than assumed: the start-up conditions of
@@ -295,7 +288,7 @@ if [ "$(condition_keys "$LEGACY")" != "$(condition_keys "$BARE")" ]; then
     dump "$LEGACY"
     fail 'assertion 9: SB_INGESTION_INTERVAL changed which start-up conditions stand'
 fi
-ok 'named, never obeyed'
+ok 'never obeyed'
 
 assertion '10 — the image says which SuiviBourse it is, and says it nowhere else'
 # The chain, end to end: the build argument became an `ENV`, the process read it
@@ -308,18 +301,7 @@ stamp="$(image_stamp)"
 published="$(published_revision "http://127.0.0.1:$BARE_WEB")"
 [ "$published" = "$stamp" ] \
     || { dump "$BARE"; fail "assertion 10: the image is stamped '$stamp' and /api/runtime published '${published:-nothing}'"; }
-# **And the two names are never in the grouped notice.** They are read by the
-# app, so a variable it has just obeyed must not be reported as one it no longer
-# does — which is the whole reason neither carries the `SB_` prefix
-# `report_unread_environment` filters on. Asserted on the bare container, whose
-# environment carries both, and anchored on the emitting function like assertion
-# 9's.
-for name in SOURCE_COMMIT RELEASE_VERSION; do
-    said="$(docker logs "$BARE" 2>&1 | grep -c "report_unread_environment.*$name" || true)"
-    [ "$said" -eq 0 ] \
-        || { dump "$BARE"; fail "assertion 10: the grouped notice named $name — a variable the app reads is being reported as one it ignores"; }
-done
-ok 'the build stamps itself, and the notice keeps quiet about it'
+ok 'the build stamps itself'
 
 assertion '11 — every native extension in the image resolves its libraries'
 # The venv is built and stripped in one stage and copied, alone, onto a fresh

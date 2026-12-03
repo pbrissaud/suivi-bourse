@@ -4729,15 +4729,6 @@ def test_the_config_route_lists_the_dials_through_the_registry(tmp_path):
     assert dials['regular_interval']['effect'] == settings_registry.REARM_SCRAPE
 
 
-def test_the_config_route_names_what_is_set_and_no_longer_read(
-        tmp_path, monkeypatch):
-    monkeypatch.setenv('SB_REGULAR_INTERVAL', '600')
-
-    body = build_client(tmp_path).get('/api/config').get_json()
-
-    assert 'SB_REGULAR_INTERVAL' in body['unread_environment']
-
-
 # --------------------------------------------------------------------- #
 # GET/PUT /api/settings — the dials, and their only writer (issue #701)
 # --------------------------------------------------------------------- #
@@ -4918,30 +4909,37 @@ def test_an_install_with_nothing_to_say_answers_an_empty_collection(tmp_path):
     assert response.get_json() == []
 
 
-def test_an_installation_fact_is_listed_with_what_it_names(
-        tmp_path, monkeypatch):
-    monkeypatch.setenv('SB_EXECUTOR_POOL', '10')
+def test_an_installation_fact_is_listed_with_what_it_names(tmp_path):
     client, opened = build_client_and_store(tmp_path)
-    installation_facts.refresh(opened, installation_facts.observe())
+    opened.execute("INSERT INTO setting (key, value) VALUES ('base_currency', 'EUR') "
+                   "ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+    opened.execute("INSERT INTO symbol (symbol) VALUES ('AAPL') "
+                   "ON CONFLICT (symbol) DO NOTHING")
+    quotes.record_quote(opened, 'AAPL', datetime(2024, 6, 3, tzinfo=timezone.utc),
+                        100.0, attributes={'currency': 'USD'})
+    opened.execute(
+        "INSERT INTO event (id, date, event_type, account, symbol, quantity, unit_price) "
+        "VALUES (1, DATE '2024-01-15', 'BUY', 'default', 'AAPL', 1, 150)")
+    installation_facts.record(opened, installation_facts.ASSUMED_BASE_CURRENCY,
+                              installation_facts.Context())
 
     (fact,) = client.get('/api/installation-facts').get_json()
 
-    assert fact['key'] == installation_facts.UNREAD_ENVIRONMENT
+    assert fact['key'] == installation_facts.ASSUMED_BASE_CURRENCY
     assert fact['acknowledged'] is False
     assert fact['acknowledged_at'] is None
     assert fact['first_seen_at'] is not None
     # The detail is **re-derived** by the read: the table has three columns.
-    assert fact['detail']['variables'] == ['SB_EXECUTOR_POOL']
-    assert 'SB_EXECUTOR_POOL' in fact['message']
+    assert fact['detail']['symbols'] == ['AAPL']
+    assert 'AAPL' in fact['message']
 
 
-def test_a_get_never_arms_an_installation_fact(tmp_path, monkeypatch):
+def test_a_get_never_arms_an_installation_fact(tmp_path):
     """The observation belongs to the jobs, never to somebody opening a page.
 
     A ``GET`` that armed them would date every installation fact with the
     moment a browser arrived — and log it there too.
     """
-    monkeypatch.setenv('SB_EXECUTOR_POOL', '10')
     client, opened = build_client_and_store(tmp_path)
 
     assert client.get('/api/installation-facts').get_json() == []
@@ -4973,11 +4971,11 @@ def test_a_request_never_drops_what_a_running_scheduler_armed(tmp_path):
 def test_acknowledging_hides_it_and_the_acknowledgement_persists(tmp_path):
     client, opened = build_client_and_store(tmp_path)
     installation_facts.refresh(
-        opened, installation_facts.Context(unread_variables=('SB_EXECUTOR_POOL',)))
+        opened, installation_facts.Context(reconstruction=(1, 3)))
 
     response = client.post(
         f'/api/installation-facts/'
-        f'{installation_facts.UNREAD_ENVIRONMENT}/acknowledgement')
+        f'{installation_facts.RECONSTRUCTION_RUNNING}/acknowledgement')
 
     assert response.status_code == 200
     assert response.get_json()['acknowledged'] is True
@@ -4997,9 +4995,9 @@ def test_acknowledging_twice_over_the_route_is_not_an_error(tmp_path):
     """
     client, opened = build_client_and_store(tmp_path)
     installation_facts.refresh(
-        opened, installation_facts.Context(unread_variables=('SB_EXECUTOR_POOL',)))
+        opened, installation_facts.Context(reconstruction=(1, 3)))
     route = (f'/api/installation-facts/'
-             f'{installation_facts.UNREAD_ENVIRONMENT}/acknowledgement')
+             f'{installation_facts.RECONSTRUCTION_RUNNING}/acknowledgement')
 
     first = client.post(route)
     second = client.post(route)
@@ -5021,7 +5019,7 @@ def test_acknowledging_one_that_is_not_standing_is_a_404(tmp_path):
     """The key is real and nothing stands under it: same answer to the client."""
     response = build_client(tmp_path).post(
         f'/api/installation-facts/'
-        f'{installation_facts.UNREAD_ENVIRONMENT}/acknowledgement')
+        f'{installation_facts.RECONSTRUCTION_RUNNING}/acknowledgement')
 
     assert response.status_code == 404
 

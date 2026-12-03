@@ -502,9 +502,7 @@ def test_the_reset_clears_the_three_secrets_and_says_so_each_boot(opened, caplog
     assert boot.build_gate(runtime, environment)(Inner()).state == auth_gate.OFF
 
 
-def test_a_misspelt_reset_is_named_at_boot(monkeypatch):
-    monkeypatch.setenv('SB_RESET_AUHT', '1')
-    assert 'SB_RESET_AUHT' in installation_facts.unread_environment()
+def test_the_reset_and_the_proxies_are_read_at_boot():
     assert 'SB_RESET_AUTH' in boot_env.READ
     assert 'SB_FORWARDED_ALLOW_IPS' in boot_env.READ
     assert boot_env.read({'SB_FORWARDED_ALLOW_IPS': '10.0.0.1'}).forwarded_allow_ips == '10.0.0.1'

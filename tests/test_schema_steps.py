@@ -36,6 +36,7 @@ RELEASED = (
     'add_notification_channels',
     'add_auth_enabled_at',
     'add_agent_search_url',
+    'forget_unread_environment_fact',
 )
 
 
@@ -267,6 +268,24 @@ def test_the_saved_dashboard_layout_is_forgotten_and_nothing_else(tmp_path):
             assert opened.query(
                 "SELECT key FROM setting WHERE key IN ('dashboard_layout', 'theme')"
             ) == [('theme',)]
+        finally:
+            opened.close()
+
+
+def test_the_unread_environment_fact_is_forgotten_and_nothing_else(tmp_path):
+    """5.4 stops checking for version 4 variables: that row goes, its neighbour stays."""
+    path, connection = _before(tmp_path, 'forget_unread_environment_fact')
+    connection.execute(
+        "INSERT INTO installation_fact (key, first_seen_at) VALUES "
+        "('unread_environment', TIMESTAMPTZ '2026-10-01 00:00:00+00'), "
+        "('reconstruction_running', TIMESTAMPTZ '2026-10-01 00:00:00+00')")
+    connection.close()
+
+    for _ in range(2):  # the second open runs nothing, and changes nothing
+        opened = store_module.open_store(path, schema_steps.STEPS)
+        try:
+            assert opened.query('SELECT key FROM installation_fact') == [
+                ('reconstruction_running',)]
         finally:
             opened.close()
 

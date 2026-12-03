@@ -1378,7 +1378,6 @@ export function aConfig(overrides: Partial<ConfigResponse> = {}): ConfigResponse
   return {
     log_level: 'INFO',
     settings: defaultSettings(),
-    unread_environment: [],
     ...overrides,
   }
 }
@@ -1451,23 +1450,6 @@ export function anInstallationFact(overrides: Partial<InstallationFact> = {}): I
     },
     ...overrides,
   }
-}
-
-/**
- * A notice about the environment: outside the app's reach, so no gesture in it.
- *
- * The kind is what these tests need — a standing, acknowledgeable notice the
- * block renders and the badge counts — and this is the one that is left with an
- * owner able to end it.
- */
-export function anEnvironmentFact(overrides: Partial<InstallationFact> = {}): InstallationFact {
-  return anInstallationFact({
-    key: 'unread_environment',
-    message:
-      '1 environment variable(s) are set and read by nothing: SB_EXECUTOR_POOL. Unset them, or acknowledge this notice.',
-    detail: { variables: ['SB_EXECUTOR_POOL'] },
-    ...overrides,
-  })
 }
 
 /**

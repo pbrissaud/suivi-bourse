@@ -15,7 +15,6 @@ from application import boot_conditions
 from application import boot_env
 from application import build_info
 from application import carrying
-from application import installation_facts
 from application import job_store
 from application import journal
 from application import ledger
@@ -84,16 +83,6 @@ def set_log_level(level: str) -> str:
 def current_log_level() -> str:
     """The level the app's own logger is at, whatever set it."""
     return logging.getLevelName(logging.getLogger('suivi_bourse').level)
-
-
-def report_unread_environment(
-        env: Optional[Mapping[str, str]] = None) -> List[str]:
-    """Name what is set and not obeyed, in **one** grouped notice."""
-    found = installation_facts.unread_environment(env)
-    message = boot_env.notice(tuple(found))
-    if message is not None:
-        app_logger.warning(message)
-    return found
 
 
 def report_boot_conditions(boot: boot_env.BootEnvironment,
@@ -211,9 +200,6 @@ class ConfigSnapshot:
 class ConfigurationManager:
     """Publishes the configuration as an immutable snapshot (issue #658)."""
 
-    LEGACY_MANUAL_FILE = 'config.yaml'
-    LEGACY_SETTINGS_FILE = 'settings.yaml'
-
     def __init__(self, config_dir: Optional[str] = None, opened_store=None):
         """Initialize the configuration manager."""
         if config_dir:
@@ -221,7 +207,6 @@ class ConfigurationManager:
         else:
             self.config_dir = Path('~/.config/SuiviBourse').expanduser()
 
-        self.settings_path = self.config_dir / self.LEGACY_SETTINGS_FILE
         self._store = opened_store
 
         self._config: Optional[ConfigSnapshot] = None
@@ -258,38 +243,6 @@ class ConfigurationManager:
             self._store = store.open_store(
                 self.config_dir / store.STORE_FILENAME, schema_steps.STEPS)
         return self._store
-
-    def report_unread_files(self) -> List[str]:
-        """Name the v4 files this version finds and does not read (#711, #698)."""
-        named = []
-        # Log ~ rather than the home path: it would name the user (#1580).
-        home = Path.home()
-        shown = self.config_dir
-        if shown.is_relative_to(home):
-            shown = Path('~') / shown.relative_to(home)
-        removal = (" Version 5.4 stops recognising version 4 files: "
-                   "migrate with 5.3.")
-
-        legacy = self.config_dir / self.LEGACY_MANUAL_FILE
-        if legacy.exists():
-            named.append(str(legacy))
-            app_logger.warning(
-                f"Found {shown / self.LEGACY_MANUAL_FILE}, and this version does not read it: a "
-                f"portfolio is described by dated events only. Your positions "
-                f"come from the events you record in the app or hand it in a "
-                f"file — the one above is left untouched.{removal}")
-
-        settings = self.config_dir / self.LEGACY_SETTINGS_FILE
-        if settings.exists():
-            named.append(str(settings))
-            app_logger.warning(
-                f"Found {shown / self.LEGACY_SETTINGS_FILE}, and this version does not read it: "
-                f"accounts are declared in the app "
-                f"({', '.join(accounts_module.ACCOUNT_COLUMNS)}), and no "
-                f"setting names where a file is read from any more — you hand "
-                f"the app one. The file above is left untouched.{removal}")
-
-        return named
 
     def current(self) -> ConfigSnapshot:
         """The published snapshot — the lock-free read path."""
@@ -429,8 +382,6 @@ def build_runtime(env: Optional[Mapping[str, str]] = None) -> Runtime:
     boot = boot_env.read(env)
     journal.install(boot.store_dir / 'logs')
 
-    report_unread_environment(env)
-
     store_path = boot.store_dir / store.STORE_FILENAME
     opened = store.open_store(store_path, schema_steps.STEPS)
 
@@ -440,8 +391,6 @@ def build_runtime(env: Optional[Mapping[str, str]] = None) -> Runtime:
     config_manager = None
     try:
         config_manager = ConfigurationManager(opened_store=opened)
-
-        config_manager.report_unread_files()
 
         config_manager.reload()
         report_boot_conditions(

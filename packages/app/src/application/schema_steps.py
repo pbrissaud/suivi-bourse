@@ -200,6 +200,16 @@ def _add_notification_channels(connection) -> None:
     connection.execute(NOTIFICATIONS_DDL)
 
 
+def _forget_unread_environment_fact(connection) -> None:
+    """Drop the installation fact that named version 4 variables (#1581).
+
+    5.4 stops checking the environment for them, so nothing arms, lists or
+    acknowledges the row any more. Idempotent: a store without it deletes nothing.
+    """
+    connection.execute(
+        "DELETE FROM installation_fact WHERE key = 'unread_environment'")
+
+
 #: Every step, oldest first, under the names stores in the wild already carry.
 #: The rules of :data:`store_steps.STEPS` hold over this list as a whole: a name is an
 #: identity forever, and a new step — the store's own included — is appended
@@ -222,6 +232,7 @@ STEPS = store_steps.STEPS + (
     ('add_notification_channels', _add_notification_channels),
     ('add_auth_enabled_at', auth_gate.add_enabled_at),
     ('add_agent_search_url', _add_agent_search_url),
+    ('forget_unread_environment_fact', _forget_unread_environment_fact),
 )
 
 __all__ = ['STEPS']

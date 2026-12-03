@@ -5,7 +5,7 @@
  * was carrying three things at once; it is freed for what the owner's **data**
  * says about itself — `lib/advisories` on the server, and the third register of
  * the notifications panel — and what this file decides about is an
- * **installation fact**. The three keys are untouched.
+ * **installation fact**.
  *
  * Pure — installation facts in, decisions out — because the same question is
  * asked by the panel's card and by its badge, and a component answering it per
@@ -29,10 +29,8 @@ import type { MessageKey, MessageValues } from '@/lib/i18n'
  * notice *names the events it was made about* — the join is re-derived on every
  * read, which is the whole trick — so the gesture is to go and look at them,
  * with the ledger already reduced to **every** security it names. The others
- * are about things that live outside the app (a file on disk, variables in the
- * container's environment), and their sentence already says what to do out
- * there; inventing a button for them would be inventing a power the app does
- * not have.
+ * report progress the app makes on its own, and inventing a button for it
+ * would be inventing a gesture with nothing to do.
  *
  * **The whole set, never the first of it.** A portfolio reporting in EUR and
  * holding USD, GBP and CHF lines is the ordinary case, not a corner:
@@ -74,9 +72,9 @@ export function factGesture(fact: InstallationFact): FactGesture {
  *
  *  - **removing `message` from the payload** is cleaner on paper and takes from
  *    a client with no interface the one sentence that says what to do — and
- *    *headless means without an interface, not without HTTP*. The three keys
+ *    *headless means without an interface, not without HTTP*. The keys
  *    are stable identifiers a client may branch on, but a key is not a
- *    sentence, and asking every consumer to write three of its own is asking
+ *    sentence, and asking every consumer to write its own is asking
  *    each of them to redo this file;
  *  - **negotiating the language on the server** (`Accept-Language`) has no
  *    subject: the reader's language is a three-state `localStorage` preference
@@ -140,23 +138,12 @@ function items(detail: Record<string, unknown>, member: string): string[] | null
 }
 
 /**
- * The three keys and their two sentences each. A closed list, written out
+ * The two keys and their two sentences each. A closed list, written out
  * rather than derived: `MessageKey` is `keyof typeof en`, so a catalogue key
  * that does not exist — or a French catalogue that drifts from the English one
  * — is a compile error rather than a notice rendering as its own key.
- *
- * Their sentence is said at the refusal of the upload instead, where it is read
- * at the instant of the gesture.
  */
 const SENTENCES: Record<string, Sentence> = {
-  unread_environment: {
-    named: 'installation.fact.unread_environment',
-    unobserved: 'installation.fact.unread_environment.unobserved',
-    values: (detail, list) => {
-      const variables = items(detail, 'variables')
-      return variables === null ? null : { count: variables.length, variables: list(variables) }
-    },
-  },
   reconstruction_running: {
     named: 'installation.fact.reconstruction_running',
     unobserved: 'installation.fact.reconstruction_running.unobserved',
@@ -190,8 +177,8 @@ const SENTENCES: Record<string, Sentence> = {
  * What the reader is told, in their own language — or `null`.
  *
  * `null` has exactly one cause and it is not an absence of translation: a key
- * outside the closed list of three. The caller then renders the server's
- * `message`, which is the honest degradation — a fourth installation fact
+ * outside the closed list of two. The caller then renders the server's
+ * `message`, which is the honest degradation — a third installation fact
  * shipping before its catalogue entry says its English sentence rather than
  * nothing at all, and
  * an empty notice is the one outcome a block that exists to be read cannot
@@ -210,5 +197,5 @@ export function factText(fact: InstallationFact, list: ListFormatter): FactText 
   return values === null ? { key: sentence.unobserved } : { key: sentence.named, values }
 }
 
-/** The three keys the catalogues answer for, in the server's declared order. */
+/** The two keys the catalogues answer for, in the server's declared order. */
 export const FACT_KEYS = Object.keys(SENTENCES)

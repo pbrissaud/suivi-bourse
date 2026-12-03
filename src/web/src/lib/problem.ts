@@ -56,7 +56,7 @@ export const PROBLEM_TYPES = {
   unreplayableLedger: '/problems/unreplayable-ledger',
   /**
    * A file this app writes no row from (#811): an unrecognised header, a
-   * declaration of accounts, a v4 `config.yaml`, a format it does not read, or
+   * declaration of accounts, a format it does not read, or
    * a row the ledger's own rules refuse. Its own identifier rather than
    * `badRequest`, because the reader is holding a file and *the request is
    * malformed* would send them to look at the wrong thing.

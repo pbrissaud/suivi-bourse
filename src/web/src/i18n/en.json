@@ -612,8 +612,6 @@
   "data.bulk.confirm.title": "{count, plural, one {Delete the selected event?} other {Delete the # selected events?}}",
   "data.select.all": "{count, plural, one {Select the filtered event} other {Select the # filtered events}}",
   "data.select.row": "Select the event of {date}, {type}, {symbol}",
-  "installation.fact.unread_environment": "{count, plural, one {# environment variable is set but read by nothing} other {# environment variables are set but read by nothing}}: {variables}. Since v5 the settings live in the app — set them on this page. Unset the variables, or acknowledge this notice.",
-  "installation.fact.unread_environment.unobserved": "Environment variables are set that this version reads for nothing.",
   "installation.fact.reconstruction_running": "History is being rebuilt: {complete, plural, one {# series goes} other {# series go}} back to the first purchase, out of {total, number}. Your performance figures will keep moving until it is done.",
   "installation.fact.reconstruction_running.unobserved": "The historical reconstruction has not reached every first acquisition.",
   "installation.fact.assumed_base_currency": "{events, plural, one {# event} other {# events}} on {lines, plural, one {# line} other {# lines}} quoted in {currencies} ({symbols}) were recorded without anyone saying which currency their amounts were in, so they were read as {base}. If your broker wrote them in the security's own currency, delete those events and import the file again: the preview will ask. If they were already in {base}, acknowledge this notice.",

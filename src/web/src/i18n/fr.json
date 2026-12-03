@@ -612,8 +612,6 @@
   "data.bulk.confirm.title": "{count, plural, one {Supprimer l’événement sélectionné ?} other {Supprimer les # événements sélectionnés ?}}",
   "data.select.all": "{count, plural, one {Sélectionner l’événement filtré} other {Sélectionner les # événements filtrés}}",
   "data.select.row": "Sélectionner l’événement du {date}, {type}, {symbol}",
-  "installation.fact.unread_environment": "{count, plural, one {# variable d’environnement est définie mais n’est lue par rien} other {# variables d’environnement sont définies mais ne sont lues par rien}} : {variables}. Depuis la v5, les réglages vivent dans l’application — renseignez-les sur cette page. Retirez ces variables, ou acquittez ce constat.",
-  "installation.fact.unread_environment.unobserved": "Des variables d’environnement sont définies et cette version n’en lit aucune.",
   "installation.fact.reconstruction_running": "L’historique est en cours de reconstruction : {complete, plural, one {# série remonte} other {# séries remontent}} au premier achat, sur {total, number}. Vos chiffres de performance bougeront jusqu’à la fin.",
   "installation.fact.reconstruction_running.unobserved": "La reconstruction de l’historique n’a pas atteint toutes les premières acquisitions.",
   "installation.fact.assumed_base_currency": "{events, plural, one {# événement} other {# événements}} sur {lines, plural, one {# ligne cotée} other {# lignes cotées}} en {currencies} ({symbols}) ont été enregistrés sans que la devise de leurs montants soit précisée : ils ont été lus en {base}. Si votre courtier les a écrits dans la devise du titre, supprimez ces événements et réimportez le fichier : l’aperçu vous posera la question. S’ils étaient déjà en {base}, acquittez ce constat.",

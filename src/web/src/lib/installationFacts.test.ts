@@ -2,9 +2,9 @@
  * What an installation fact **says** and what gesture it carries (#724, #768).
  *
  * Under the page seam, and it is not a second seam: a fact in, a sentence and a
- * destination out. What is pinned here is **the sentence itself**, on all three
- * keys and in both languages: the notices of a French reader were entirely
- * English until #768, and only one of the three is easy to provoke.
+ * destination out. What is pinned here is **the sentence itself**, on every
+ * key and in both languages: the notices of a French reader were entirely
+ * English until #768.
  *
  * The selection questions — *what does the block show*, *what does the badge
  * count* — left with #829: there is no notices block and no per-tab badge, and
@@ -21,7 +21,7 @@ import { FACT_KEYS, factGesture, factText } from '@/lib/installationFacts'
 
 function fact(overrides: Partial<InstallationFact> = {}): InstallationFact {
   return {
-    key: 'unread_environment',
+    key: 'reconstruction_running',
     first_seen_at: '2026-03-01T09:00:00.000Z',
     acknowledged: false,
     acknowledged_at: null,
@@ -31,15 +31,11 @@ function fact(overrides: Partial<InstallationFact> = {}): InstallationFact {
   }
 }
 
-describe('the three keys, and the closed list they are', () => {
+describe('the two keys, and the closed list they are', () => {
   it('names them in the server’s declared order', () => {
     // Declared and stable rather than sorted by date: a panel whose contents
     // reshuffle between two reads is a panel nobody trusts.
-    expect(FACT_KEYS).toEqual([
-      'unread_environment',
-      'reconstruction_running',
-      'assumed_base_currency',
-    ])
+    expect(FACT_KEYS).toEqual(['reconstruction_running', 'assumed_base_currency'])
   })
 })
 
@@ -60,11 +56,7 @@ describe('the gesture a notice carries', () => {
     expect(gesture).toEqual({ kind: 'ledger', symbols: ['ZZA', 'ZZB', 'ZZC'] })
   })
 
-  it('is nothing for a notice about what lies outside the app', () => {
-    // Its own sentence — which names this installation's variables — already
-    // says what to do out there. A button would be a power the app does not
-    // have: unsetting a variable is a `docker run` away from here.
-    expect(factGesture(fact({ key: 'unread_environment' }))).toBeNull()
+  it('is nothing for a notice about progress the app makes on its own', () => {
     expect(factGesture(fact({ key: 'reconstruction_running' }))).toBeNull()
   })
 
@@ -77,7 +69,7 @@ describe('the gesture a notice carries', () => {
 })
 
 /**
- * The sentence, on the three keys and in the two languages (#768).
+ * The sentence, on every key and in the two languages (#768).
  *
  * The composer and the catalogue are exercised together, deliberately: a key
  * that composes fine against a message that does not exist is exactly the defect
@@ -91,7 +83,6 @@ function say(language: Language, entry: InstallationFact): string {
 }
 
 const DETAILS: Record<string, Record<string, unknown>> = {
-  unread_environment: { variables: ['SB_PERF_INTERVAL', 'INFLUXDB_TOKEN'] },
   reconstruction_running: { complete: 7, total: 19, remaining: 12 },
   assumed_base_currency: {
     base_currency: 'EUR',
@@ -102,15 +93,11 @@ const DETAILS: Record<string, Record<string, unknown>> = {
 }
 
 describe('the sentence a notice is read in', () => {
-  it('says all three in the reader’s language, and none of them in the other’s', () => {
-    // Three keys, not the one that is easy to provoke: the whole block was
+  it('says every one in the reader’s language, and none of them in the other’s', () => {
+    // Every key, not the one that is easy to provoke: the whole block was
     // English on a French installation, and most of these sentences had no
     // rendering surface at all before #724 gave them one.
-    expect(FACT_KEYS).toEqual([
-      'unread_environment',
-      'reconstruction_running',
-      'assumed_base_currency',
-    ])
+    expect(FACT_KEYS).toEqual(['reconstruction_running', 'assumed_base_currency'])
 
     for (const key of FACT_KEYS) {
       const entry = fact({ key, detail: DETAILS[key] })
@@ -132,13 +119,6 @@ describe('the sentence a notice is read in', () => {
   })
 
   it('interpolates what this installation names, so the notice stays actionable', () => {
-    const named = fact({
-      key: 'unread_environment',
-      detail: DETAILS.unread_environment,
-    })
-    expect(say('fr', named)).toContain('INFLUXDB_TOKEN')
-    expect(say('en', named)).toContain('INFLUXDB_TOKEN')
-
     const assumed = fact({
       key: 'assumed_base_currency',
       detail: DETAILS.assumed_base_currency,
@@ -148,21 +128,8 @@ describe('the sentence a notice is read in', () => {
   })
 
   it('pluralises through ICU rather than through a « (s) »', () => {
-    // `f"{len(variables)} environment variable(s) are set"` is the approximate
-    // pluralisation ICU exists to replace, and the verb was wrong at one
-    // whichever branch the server picked.
-    const one = fact({ key: 'unread_environment', detail: { variables: ['SB_PERF_INTERVAL'] } })
-    const three = fact({
-      key: 'unread_environment',
-      detail: { variables: ['SB_PERF_INTERVAL', 'SB_EXECUTOR_POOL', 'INFLUXDB_TOKEN'] },
-    })
-
-    expect(say('fr', one)).toContain('1 variable d’environnement est définie')
-    expect(say('fr', three)).toContain('3 variables d’environnement sont définies')
-    expect(say('en', one)).toContain('1 environment variable is set')
-    expect(say('en', three)).toContain('3 environment variables are set')
-
-    // And the two counted nouns of the currency notice turn independently: four
+    // `f"{len(events)} event(s)"` is the approximate pluralisation ICU exists
+    // to replace. The two counted nouns of the currency notice turn independently: four
     // events on three lines is the ordinary shape, one on one is not the same
     // sentence twice.
     const alone = fact({
@@ -203,25 +170,18 @@ describe('the sentence a notice is read in', () => {
     expect(say('en', assumed)).toContain('ZZA, ZZB and ZZC')
     expect(say('fr', assumed)).toContain('GBP et USD')
     expect(say('en', assumed)).toContain('GBP and USD')
-
-    const variables = fact({
-      key: 'unread_environment',
-      detail: { variables: ['SB_PERF_INTERVAL', 'SB_EXECUTOR_POOL'] },
-    })
-    expect(say('fr', variables)).toContain('SB_PERF_INTERVAL et SB_EXECUTOR_POOL')
-    expect(say('en', variables)).toContain('SB_PERF_INTERVAL and SB_EXECUTOR_POOL')
   })
 
   it('falls back to what the notice *is* when this process observed nothing', () => {
     // `detail: null` is #709's third answer, and the server does the same thing
     // one level up: its `message` becomes `FactSpec.doc`. A paragraph with
     // `undefined` where a path should be would be the alternative.
-    const unobserved = fact({ key: 'unread_environment', detail: null })
+    const unobserved = fact({ key: 'reconstruction_running', detail: null })
     expect(say('fr', unobserved)).toBe(
-      'Des variables d’environnement sont définies et cette version n’en lit aucune.',
+      'La reconstruction de l’historique n’a pas atteint toutes les premières acquisitions.',
     )
     expect(say('en', unobserved)).toBe(
-      'Environment variables are set that this version reads for nothing.',
+      'The historical reconstruction has not reached every first acquisition.',
     )
 
     // Same answer for a detail that is there and does not carry what the

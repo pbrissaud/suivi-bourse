@@ -9,9 +9,7 @@ rules about *rows*, and about which gestures the store refuses:
 2. a blank ``account`` column means ``default`` until something is declared,
    and is an error afterwards;
 3. an account is undeletable while an event names it;
-4. the v4 ``settings.yaml`` is named, never read (that half lives in
-   ``test_configuration_manager.py``, next to ``config.yaml``'s);
-5. the seeded ``default`` row is always there, so nothing branches on *"are
+4. the seeded ``default`` row is always there, so nothing branches on *"are
    accounts declared"*.
 
 What survived the move is the **header reader** — the upload has to recognise a

@@ -3,8 +3,7 @@
 **The providers live in the store, keys included**, in ``agent_provider``: one
 row each, one of them the default. ``enabled`` and the reasoning level stay on
 the one row of ``agent_config``. No environment variable provides a key: the app
-is configured from the app since v5, and an ``SB_`` name nobody reads is
-reported by ``boot_env.unread``. A key leaves this module as its last four
+is configured from the app since v5. A key leaves this module as its last four
 characters and nothing else (:func:`describe`).
 
 Inside the app a provider keeps the names the model builder and the probe read:

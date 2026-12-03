@@ -7,11 +7,11 @@ This page moves a SuiviBourse 4 installation to version 5. You install version
 5 next to version 4, hand it your event files, and compare the two before you
 remove version 4.
 
-:::warning Version 5.3 is the last to recognise version 4 files
-From version 5.4, the app stops checking for version 4 files and variables:
-it no longer warns about a mounted `config.yaml` or `settings.yaml`, and no
-longer refuses them at import. Event files in the version 4 columns still
-import. Move from version 4 with 5.3 or earlier.
+:::note Migrate with version 5.3
+Version 5.3 is the last to recognise version 4 files and variables. Run the
+steps below with the `ghcr.io/pbrissaud/suivi-bourse:5.3` image, then update to
+the latest version once the figures agree. Event files in the version 4 columns
+still import in every version.
 :::
 
 ## What carries over {#what-carries-over}
@@ -39,12 +39,12 @@ Version 5 is `ghcr.io/pbrissaud/suivi-bourse`.
    names. It holds your event files and `settings.yaml`.
 
 Never mount that directory into version 5, nor share a volume between the two.
-If mounted, version 5 logs that it ignores `settings.yaml` or `config.yaml`.
 
 ## The steps {#steps}
 
-1. Start version 5 on a new volume, as in
-   [Install with Docker](./get-started.mdx). Version 4 does not use port 8080,
+1. Start version 5.3 on a new volume, as in
+   [Install with Docker](./get-started.mdx), with the image tag `5.3` in place
+   of `5`. Version 4 does not use port 8080,
    so both can run at once.
 2. Open [http://localhost:8080](http://localhost:8080). On the first screen,
    choose the currency your version 4 amounts are written in. You cannot change
@@ -58,6 +58,8 @@ If mounted, version 5 logs that it ignores `settings.yaml` or `config.yaml`.
 7. Compare the two versions. See [The reconciliation](#the-reconciliation).
 8. When the figures agree, stop version 4 and remove its volumes. See
    [Remove version 4](#remove-v4).
+9. Put the image tag back to `5` and update. See
+   [Back up and update](./backup-and-update.mdx).
 
 ## Your event files {#your-event-files}
 

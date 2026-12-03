@@ -1,4 +1,4 @@
-"""What the environment still says (store, port, log level, the PIN's two), and the names it no longer says."""
+"""What the environment still says: store, port, log level, the PIN's two, the proxies and the documentation root."""
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -98,48 +98,24 @@ def http_url(env: Mapping[str, str], name: str, default: str) -> str:
     return raw
 
 
-PREFIXES = ('SB_', 'INFLUXDB_')
-
-NEVER_READ: frozenset = frozenset({
-    'SB_VERSION', 'SB_CONFIG_DIR', 'SB_UID', 'SB_GID', 'INFLUXDB_PORT',
-})
-
-
-def unread(env: Mapping[str, str]) -> Tuple[str, ...]:
-    """The product-prefixed names set (non-blank) and read by nothing, sorted."""
-    set_ = (name for name, value in env.items() if str(value).strip())
-    return tuple(sorted(n for n in set_ if n.startswith(PREFIXES) and n not in READ | NEVER_READ))
-
-
-def notice(names: Tuple[str, ...]) -> Optional[str]:
-    """One line naming every unread variable, or ``None`` when there is none."""
-    if not names:
-        return None
-    return (f"These environment variables are set and not read: "
-            f"{', '.join(names)}. Since v5 the dials live in the app: "
-            f"the settings page, or PUT /api/settings.")
-
-
 @dataclass(frozen=True)
 class BootEnvironment:
-    """What the process knows before it opens the store, and what it ignores."""
+    """What the process knows before it opens the store."""
 
     store_dir: Path
     web_port: int
     log_level: str
-    unread: Tuple[str, ...]
     reset_auth: bool = False
     forwarded_allow_ips: str = ''
     documentation_url: str = DEFAULT_DOCUMENTATION_URL
 
 
 def read(env: Mapping[str, str]) -> BootEnvironment:
-    """The boot values and the muted names, from a mapping like ``os.environ``."""
+    """The boot values, from a mapping like ``os.environ``."""
     return BootEnvironment(
         store_dir=directory(env, STORE_DIR, DEFAULT_STORE_DIR),
         web_port=integer(env, WEB_PORT, DEFAULT_WEB_PORT),
         log_level=log_level(env),
-        unread=unread(env),
         reset_auth=text(env, RESET_AUTH) == '1',
         forwarded_allow_ips=text(env, FORWARDED_ALLOW_IPS, ''),
         documentation_url=http_url(env, DOCUMENTATION_URL, DEFAULT_DOCUMENTATION_URL),
@@ -151,7 +127,7 @@ __all__ = [
     'FORWARDED_ALLOW_IPS', 'DOCUMENTATION_URL',
     'DEFAULT_STORE_DIR', 'DEFAULT_WEB_PORT', 'DEFAULT_LOG_LEVEL',
     'DEFAULT_DOCUMENTATION_URL', 'LOG_LEVELS',
-    'INVENTORY', 'READ', 'PREFIXES', 'NEVER_READ',
-    'BootEnvironment', 'read', 'unread', 'notice',
+    'INVENTORY', 'READ',
+    'BootEnvironment', 'read',
     'text', 'log_level', 'integer', 'directory', 'http_url',
 ]

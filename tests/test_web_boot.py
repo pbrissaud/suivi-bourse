@@ -26,7 +26,6 @@ import asyncio
 import contextlib
 import json
 import logging
-import os
 import threading
 import time
 from datetime import date
@@ -58,7 +57,6 @@ class _FakeConfigManager:
         self._shares = [] if shares is None else shares
         self._load_error = load_error
         self.load_calls = 0
-        self.named_unread = 0
         # The store the ledger is read through (issue #697): handed in
         # at construction, and taken away again only by a boot that will not
         # finish. Recorded rather than used, so the boot's handling of it stays
@@ -81,10 +79,6 @@ class _FakeConfigManager:
 
     def load_shares(self, force=False):
         return self.reload(force=force).shares
-
-    def report_unread_files(self):
-        self.named_unread += 1
-        return []
 
     def load_accounts(self):
         return None
@@ -180,10 +174,8 @@ def test_build_runtime_validates_the_config_without_starting_anything(
     runtime = main.build_runtime()
 
     # The configuration IS loaded here — that is what makes a bad one fatal
-    # before the arbiter has anything to respawn — and the v4 file this version
-    # no longer reads is named before that (#711).
+    # before the arbiter has anything to respawn.
     assert fake_config.load_calls == 1
-    assert fake_config.named_unread == 1
     # ... and nothing else is.
     assert build.call_count == 0
     assert scheduler_cls.call_count == 0
@@ -207,22 +199,19 @@ def test_build_runtime_reads_the_environment_it_is_handed(
     """One environment for the whole boot: the mapping, not the process's.
 
     ``boot.run(env)`` reads ``env``; a ``build_runtime`` that went back to
-    ``os.environ`` would open the store, stamp the build and name the unread
-    variables from a second source the caller never chose.
+    ``os.environ`` would open the store and stamp the build from a second
+    source the caller never chose.
     """
     monkeypatch.setenv('SB_STORE_DIR', str(tmp_path / 'process'))
     monkeypatch.delenv('RELEASE_VERSION', raising=False)
     handed = {'SB_STORE_DIR': str(tmp_path / 'handed'),
-              'RELEASE_VERSION': '9.9.9', 'SB_RETIRED_KNOB': '1'}
-    notices = []
-    monkeypatch.setattr(main.app_logger, 'warning', notices.append)
+              'RELEASE_VERSION': '9.9.9'}
 
     runtime = main.build_runtime(handed)
 
     assert runtime.store_path == tmp_path / 'handed' / store.STORE_FILENAME
     assert not (tmp_path / 'process').exists()
     assert runtime.build.version == '9.9.9'
-    assert any('SB_RETIRED_KNOB' in str(notice) for notice in notices)
 
 
 def test_build_runtime_logs_at_the_level_of_the_environment_it_is_handed(
@@ -433,12 +422,7 @@ def test_a_bare_container_says_the_two_lines_once_each(
 
 def test_the_boot_stamps_the_runtime_with_what_the_image_says_it_is(
         fake_config, monkeypatch, caplog):
-    """Read **once**, from the environment, and carried on the runtime.
-
-    The two names have no ``SB_`` prefix, and that is the property this test
-    exists beside: they are read here and they must never reach the *set and no
-    longer obeyed* notice, which filters on the prefix alone.
-    """
+    """Read **once**, from the environment, and carried on the runtime."""
     monkeypatch.setenv('RELEASE_VERSION', '5.0.0')
     monkeypatch.setenv('SOURCE_COMMIT', '8f0a02e1c0ffee00')
     caplog.set_level(logging.INFO)
@@ -449,8 +433,6 @@ def test_the_boot_stamps_the_runtime_with_what_the_image_says_it_is(
     assert runtime.build.source == main.build_info.RELEASE
     # The first line of ``docker logs``, which is where the question is asked.
     assert 'SuiviBourse 5.0.0 (8f0a02e1c0ff) is running !' in caplog.text
-    # And neither name is reported as one the app has stopped obeying.
-    assert boot_env.unread(dict(os.environ)) == ()
 
 
 def test_an_unstamped_boot_reads_the_checkout_it_runs_from(

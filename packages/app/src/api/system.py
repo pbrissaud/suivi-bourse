@@ -219,7 +219,6 @@ def get_config():
     return jsonify({
         'log_level': main.current_log_level(),
         'settings': settings_module.describe(_store()),
-        'unread_environment': installation_facts.unread_environment(),
         'shares': _snapshot().shares,
     })
 

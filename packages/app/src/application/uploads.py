@@ -21,13 +21,6 @@ MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 
 MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 64 * 1024
 
-LEGACY_FILENAMES = ('config.yaml', 'settings.yaml')
-
-
-def migration_page(root: str) -> str:
-    """Where the documentation site, at ``root``, tells how to leave a v4 file behind."""
-    return f'{root}/docs/v5/coming-from-v4'
-
 
 class UploadRefused(Exception):
     """The file is not one this app writes rows from, and nothing was written.
@@ -132,11 +125,11 @@ def too_large_detail() -> str:
             f"export a narrower range, or split it")
 
 
-def read(filename: str, stream, root: str) -> Upload:
+def read(filename: str, stream) -> Upload:
     """One uploaded file as the events it declares, or a named refusal."""
     name = Path(filename or '').name
     try:
-        return _read(name, stream, root)
+        return _read(name, stream)
     except UploadRefused as exc:
         exc.file = name or None
         raise
@@ -170,14 +163,7 @@ def merge(files: Sequence[Upload]) -> Batch:
                  origin=[n for _, n in tagged], declared_currency=declared)
 
 
-def _read(name: str, stream, root: str) -> Upload:
-    if name.lower() in LEGACY_FILENAMES:
-        logger.warning(f"Refused {name}: a v4 configuration file")
-        raise UploadRefused(
-            f"{name} is a v4 configuration file and this version does not read "
-            f"one: a portfolio is a dated event ledger and nothing else. "
-            f"Describe those lines as dated events — {migration_page(root)}")
-
+def _read(name: str, stream) -> Upload:
     suffix = Path(name).suffix.lower()
     if suffix not in IMPORT_SUFFIXES:
         logger.warning(f"Refused {name}: not a {' or a '.join(IMPORT_SUFFIXES)}")
@@ -301,8 +287,7 @@ def _parse(path: Path, name: str) -> Upload:
 
 
 __all__ = [
-    'MAX_UPLOAD_BYTES', 'MAX_BODY_BYTES', 'migration_page', 'LEGACY_FILENAMES',
-    'IMPORT_SUFFIXES',
+    'MAX_UPLOAD_BYTES', 'MAX_BODY_BYTES', 'IMPORT_SUFFIXES',
     'AccountMapping', 'Batch', 'FileAccount', 'FileSummary',
     'Receipt', 'Upload', 'UploadRefused', 'UploadTooLarge',
     'census', 'mapping', 'merge', 'oversize', 'too_large_detail', 'read', 'receipt',

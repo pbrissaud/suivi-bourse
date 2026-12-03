@@ -25,6 +25,7 @@ import pytest
 from application.jobs import backfill
 from application import advisories
 from application import entries
+from application import installation_facts
 from application import main
 from application import market
 from application import quotes
@@ -1832,7 +1833,7 @@ def test_forgetting_every_import_takes_the_reconstruction_fact_with_it(
 
     metrics['backfill']()
     assert [row[0] for row in store.query("SELECT key FROM installation_fact")] == \
-        [main.installation_facts.RECONSTRUCTION_RUNNING]
+        [installation_facts.RECONSTRUCTION_RUNNING]
 
     # Every import forgotten: the ledger names nothing, so no symbol has a
     # holding window any more.
@@ -1864,7 +1865,7 @@ def test_a_running_reconstruction_is_advised_and_stands_down_when_it_ends(
     metrics['backfill']()
 
     assert [row[0] for row in store.query("SELECT key FROM installation_fact")] == \
-        [main.installation_facts.RECONSTRUCTION_RUNNING]
+        [installation_facts.RECONSTRUCTION_RUNNING]
 
     # Two chunks later the backward pass has reached its acquisition, and the
     # installation fact has no subject left.
@@ -1903,13 +1904,13 @@ def test_the_end_of_the_reconstruction_produces_the_assumed_currency_fact(
     metrics['backfill']()
 
     keys = {row[0] for row in store.query("SELECT key FROM installation_fact")}
-    assert main.installation_facts.ASSUMED_BASE_CURRENCY in keys
+    assert installation_facts.ASSUMED_BASE_CURRENCY in keys
     # And it is produced once, however many cycles conclude the same way.
     metrics['backfill']()
     metrics['backfill']()
     assert store.query(
         "SELECT count(*) FROM installation_fact WHERE key = ?",
-        [main.installation_facts.ASSUMED_BASE_CURRENCY])[0][0] == 1
+        [installation_facts.ASSUMED_BASE_CURRENCY])[0][0] == 1
 
 
 def test_the_ingest_and_the_backfill_read_the_same_memory(store):
@@ -1927,7 +1928,7 @@ def test_the_ingest_and_the_backfill_read_the_same_memory(store):
     metrics['ingestion']()
 
     assert [row[0] for row in store.query("SELECT key FROM installation_fact")] == \
-        [main.installation_facts.RECONSTRUCTION_RUNNING]
+        [installation_facts.RECONSTRUCTION_RUNNING]
 
     metrics['backfill'].complete["AAPL"] = datetime(2022, 1, 3, tzinfo=timezone.utc)
     metrics['ingestion']()
@@ -1939,7 +1940,7 @@ def test_a_store_failure_never_takes_a_job_with_the_facts(store, mocker):
     """A missed review costs one cycle; the next one re-observes from scratch."""
     metrics, _ = _build_metrics(
         [_valid_shares("AAPL", "Apple")], store, mode="events", events=[])
-    mocker.patch.object(main.installation_facts, "refresh",
+    mocker.patch.object(installation_facts, "refresh",
                         side_effect=RuntimeError("the file is gone"))
 
     metrics['ingestion'].review_installation_facts()  # must not raise
