@@ -122,6 +122,108 @@ never part of the conversation.
 The provider form says where your figures go. With Ollama, or a gateway on
 your own network, it says **Everything stays on your network.**
 
+## Web search {#web-search}
+
+The agent can search the web for what the app does not hold: what a fund
+holds, a company's news, a dividend date. It searches through your own
+[SearXNG](https://docs.searxng.org/), a self-hosted search engine that asks
+other search engines for you.
+
+Web search is off until you give the address of a SearXNG. Without one, the
+agent does not have the search tool at all.
+
+### Enable the JSON format in SearXNG {#searxng-json}
+
+The app asks SearXNG for results in JSON. SearXNG refuses that format until
+it is listed under `search.formats` in its `settings.yml`, and answers
+**HTTP 403** instead. Add `json` to the list:
+
+```yaml title="searxng/settings.yml"
+use_default_settings: true
+
+server:
+  # Any long random string. Overwritten by SEARXNG_SECRET when it is set.
+  secret_key: "change-me"
+  # The limiter blocks clients that look like bots, the app included.
+  limiter: false
+
+search:
+  formats:
+    - html
+    - json
+```
+
+Restart SearXNG after the change.
+
+### Run SearXNG next to the app {#searxng-compose}
+
+To run SearXNG with Docker Compose, add a service next to the app's, in the
+same `compose.yaml` as in [Install with Docker](./get-started.mdx):
+
+```yaml title="compose.yaml"
+services:
+  suivi-bourse:
+    image: ghcr.io/pbrissaud/suivi-bourse:5
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - suivi-bourse:/data
+
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    volumes:
+      - ./searxng:/etc/searxng
+
+volumes:
+  suivi-bourse:
+```
+
+Put the `settings.yml` above in a `searxng` folder next to `compose.yaml`,
+then run `docker compose up -d`. SearXNG publishes no port: only the app
+reaches it, at `http://searxng:8080`.
+
+### Give the address to the app {#searxng-address}
+
+1. Open **Settings → Agent**.
+2. In **Web search (SearXNG)**, type the address, for example
+   `http://searxng:8080`.
+3. Leave the field, or press Enter.
+
+The app runs a test search before it stores the address, which takes up to
+5 seconds. If SearXNG does not answer, or answers without JSON, the row says
+why and the address is not stored. To switch web search off, empty the field.
+
+As with a provider, the address must be reachable from the app's container:
+inside Docker, `localhost` is the container itself.
+
+### Where your searches go {#searxng-privacy}
+
+A search goes first to the SearXNG host, then from SearXNG to the search
+engines it is set up to ask. Even a SearXNG on your own network forwards the
+query to those engines. Under the field, the app says where your searches go:
+**Your searches go through your SearXNG, which forwards them to its engines.**
+for an address on your network, or the host's name for any other.
+
+A query holds a few search words: a ticker, an ISIN, a name, a year. It never
+carries an amount, a quantity or the name you gave an account. The app refuses
+a query with a number of more than 4 digits that is not an ISIN, before
+anything is sent, and the agent searches again without it.
+
+### How the agent reads the results {#searxng-results}
+
+The agent never reads a web page. The app keeps the snippets of the first five
+results, and a second model, with no tools, reads them and answers the
+question in a few sentences. Only that answer and the results' links go back
+to the agent. A web page cannot make the agent act: the model that reads it
+can do nothing.
+
+The step appears as **Searching the web.** in the answer. The agent says that
+what it found comes from the web, and cites the link of each page its answer
+uses. The extra model call is billed by your provider, like the rest of the
+answer.
+
 ## Next {#next}
 
 - [Use the agent](./agent.mdx): ask questions and review what it proposes.

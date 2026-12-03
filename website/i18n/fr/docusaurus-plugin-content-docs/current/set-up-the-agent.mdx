@@ -129,6 +129,111 @@ Le formulaire du fournisseur indique où partent vos chiffres. Avec Ollama, ou
 une passerelle sur votre propre réseau, il affiche **Tout reste sur votre
 réseau.**
 
+## Recherche web {#web-search}
+
+L’agent peut chercher sur le web ce que l’app ne contient pas : la composition
+d’un fonds, l’actualité d’une entreprise, la date d’un dividende. Il cherche
+par votre propre [SearXNG](https://docs.searxng.org/), un moteur de recherche
+auto-hébergé qui interroge d’autres moteurs pour vous.
+
+La recherche web est désactivée tant que vous n’avez pas donné l’adresse d’un
+SearXNG. Sans adresse, l’agent n’a pas du tout l’outil de recherche.
+
+### Activer le format JSON dans SearXNG {#searxng-json}
+
+L’app demande ses résultats à SearXNG en JSON. SearXNG refuse ce format tant
+qu’il ne figure pas sous `search.formats` dans son `settings.yml`, et répond
+**HTTP 403** à la place. Ajoutez `json` à la liste :
+
+```yaml title="searxng/settings.yml"
+use_default_settings: true
+
+server:
+  # Une longue chaîne aléatoire. Remplacée par SEARXNG_SECRET si elle est définie.
+  secret_key: "change-me"
+  # Le limiteur bloque les clients qui ressemblent à des robots, l’app comprise.
+  limiter: false
+
+search:
+  formats:
+    - html
+    - json
+```
+
+Redémarrez SearXNG après la modification.
+
+### Lancer SearXNG à côté de l’app {#searxng-compose}
+
+Pour lancer SearXNG avec Docker Compose, ajoutez un service à côté de celui de
+l’app, dans le même `compose.yaml` que dans [Installer avec Docker](./get-started.mdx) :
+
+```yaml title="compose.yaml"
+services:
+  suivi-bourse:
+    image: ghcr.io/pbrissaud/suivi-bourse:5
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - suivi-bourse:/data
+
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    volumes:
+      - ./searxng:/etc/searxng
+
+volumes:
+  suivi-bourse:
+```
+
+Placez le `settings.yml` ci-dessus dans un dossier `searxng` à côté de
+`compose.yaml`, puis lancez `docker compose up -d`. SearXNG ne publie aucun
+port : seule l’app le joint, à l’adresse `http://searxng:8080`.
+
+### Donner l’adresse à l’app {#searxng-address}
+
+1. Ouvrez **Réglages → Agent**.
+2. Dans **Recherche web (SearXNG)**, saisissez l’adresse, par exemple
+   `http://searxng:8080`.
+3. Quittez le champ, ou appuyez sur Entrée.
+
+L’app lance une recherche de test avant d’enregistrer l’adresse, ce qui prend
+jusqu’à 5 secondes. Si SearXNG ne répond pas, ou répond sans JSON, la ligne en
+donne la raison et l’adresse n’est pas enregistrée. Pour désactiver la
+recherche web, videz le champ.
+
+Comme pour un fournisseur, l’adresse doit être joignable depuis le conteneur
+de l’app : dans Docker, `localhost` désigne le conteneur lui-même.
+
+### Où partent vos recherches {#searxng-privacy}
+
+Une recherche part d’abord vers l’hôte du SearXNG, puis de SearXNG vers les
+moteurs qu’il est réglé pour interroger. Même un SearXNG sur votre propre
+réseau transmet la requête à ces moteurs. Sous le champ, l’app indique où
+partent vos recherches : **Vos recherches passent par votre SearXNG, qui les
+transmet à ses moteurs.** pour une adresse sur votre réseau, ou le nom de
+l’hôte pour toute autre.
+
+Une requête contient quelques mots de recherche : un ticker, un ISIN, un nom,
+une année. Elle ne porte jamais un montant, une quantité ni le nom que vous
+avez donné à un compte. L’app refuse une requête qui contient un nombre de plus
+de 4 chiffres autre qu’un ISIN, avant tout envoi, et l’agent cherche à nouveau
+sans lui.
+
+### Comment l’agent lit les résultats {#searxng-results}
+
+L’agent ne lit jamais de page web. L’app garde les extraits des cinq premiers
+résultats, et un second modèle, sans aucun outil, les lit et répond à la
+question en quelques phrases. Seuls cette réponse et les liens des résultats
+reviennent à l’agent. Une page web ne peut pas faire agir l’agent : le modèle
+qui la lit ne peut rien faire.
+
+L’étape apparaît comme **Recherche sur le web.** dans la réponse. L’agent
+précise que ce qu’il a trouvé vient du web, et cite le lien de chaque page que
+sa réponse utilise. L’appel de modèle supplémentaire est facturé par votre
+fournisseur, comme le reste de la réponse.
+
 ## Et ensuite {#next}
 
 - [Utiliser l’agent](./agent.mdx) : posez des questions et examinez ce qu’il
