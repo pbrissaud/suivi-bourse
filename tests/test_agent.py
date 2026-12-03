@@ -278,6 +278,47 @@ def test_an_about_text_cleared_is_gone_from_the_next_turn(tmp_path):
     assert [block['text'] for block in second['system']] == [agent.SYSTEM_PROMPT]
 
 
+def test_only_the_current_turn_keeps_its_reasoning():
+    """#1723: an earlier turn's reasoning, which may quote a cleared About-me
+    text, is not sent; the current turn's stays for its tool loop. Earlier
+    items lose their provider id (OpenAI pairs it with the reasoning item),
+    a response with nothing else is dropped, and nothing is changed in place."""
+    from pydantic_ai.messages import (
+        ModelRequest, ModelResponse, TextPart, ThinkingPart, ToolCallPart,
+        ToolReturnPart, UserPromptPart,
+    )
+    earlier = [
+        ModelRequest(parts=[UserPromptPart('Quelles positions ?')]),
+        ModelResponse(parts=[
+            ThinkingPart('The About-me says English', id='rs_1'),
+            ToolCallPart('list_positions', {}, tool_call_id='c1', id='fc_1')]),
+        ModelRequest(parts=[ToolReturnPart('list_positions', [], 'c1')]),
+        ModelResponse(parts=[ThinkingPart('Still English', id='rs_2'),
+                             TextPart('None.', id='msg_1')]),
+        ModelRequest(parts=[UserPromptPart('Et après ?')]),
+        ModelResponse(parts=[ThinkingPart('English again')]),
+    ]
+    current = [
+        ModelRequest(parts=[UserPromptPart('Combien de liquidités ?')]),
+        ModelResponse(parts=[
+            ThinkingPart('Read the cash', id='rs_3', signature='sig'),
+            ToolCallPart('get_cash', {}, tool_call_id='c2', id='fc_2')]),
+        ModelRequest(parts=[ToolReturnPart('get_cash', 10, 'c2')]),
+    ]
+    before = repr(earlier + current)
+
+    sent = agent.without_earlier_reasoning(earlier + current)
+
+    assert repr(earlier + current) == before
+    assert 'English' not in repr(sent)
+    assert sent[len(sent) - len(current):] == current
+    call, text = sent[1].parts[0], sent[3].parts[0]
+    assert (call.tool_call_id, call.id) == ('c1', None)
+    assert (text.content, text.id) == ('None.', None)
+    assert len(sent) == len(earlier) - 1 + len(current)
+    assert agent.without_earlier_reasoning([]) == []
+
+
 def test_an_openai_turn_carries_the_about_text_too(tmp_path):
     step = (openai('gpt-5.6'), RESPONSES_ANSWER, 'low', ANSWER_EVENTS)
 
@@ -838,7 +879,8 @@ THOUGHT_EVENTS = [
 ]
 
 
-def test_raising_the_level_mid_thread_keeps_the_thinking_in_the_history(tmp_path):
+def test_raising_the_level_mid_thread_keeps_the_effort_of_the_cache(tmp_path):
+    import json
     model = anthropic('claude-sonnet-5-5')
     first, second = run_turns(tmp_path, [
         (model, ANSWER, 'low', THOUGHT_EVENTS),
@@ -849,11 +891,13 @@ def test_raising_the_level_mid_thread_keeps_the_thinking_in_the_history(tmp_path
     assert first['output_config']['effort'] == 'low'
     assert second['output_config']['effort'] == 'low'
     assert second['messages'][-1]['output_config'] == {'effort': 'high'}
+    # The first turn's thinking stays in its history, not on the wire: an
+    # earlier turn's reasoning is not replayed (#1723).
     thought = [block for message in second['messages']
                if isinstance(message['content'], list)
                for block in message['content'] if block['type'] == 'thinking']
-    assert thought == [{'type': 'thinking', 'thinking': 'Look at the positions.',
-                        'signature': 'sig-1'}]
+    assert thought == []
+    assert 'Look at the positions.' not in json.dumps(second)
 
 
 def test_a_thread_that_thought_on_anthropic_continues_on_openai(tmp_path):

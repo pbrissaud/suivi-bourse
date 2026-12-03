@@ -735,9 +735,12 @@ def build_agent(model, mcp, own_tools, web_tools=None, *, thinking: str,
     never replayed from a thread's history, so a text cleared is gone at the
     next turn; and Anthropic's breakpoint stays on :data:`SYSTEM_PROMPT`, the
     last static block, so a changed text re-reads the tools and the prompt
-    from the cache and re-writes only the conversation (#1620).
+    from the cache and re-writes only the conversation (#1620). The reasoning
+    of earlier turns, which may quote it, is not sent either
+    (:func:`without_earlier_reasoning`, #1723).
     """
     from pydantic_ai import Agent
+    from pydantic_ai.capabilities import Hooks
     from pydantic_ai.mcp import MCPToolset
     from pydantic_ai.messages import InstructionPart
     from pydantic_ai.settings import ModelSettings
@@ -749,9 +752,60 @@ def build_agent(model, mcp, own_tools, web_tools=None, *, thinking: str,
         instructions = [SYSTEM_PROMPT, InstructionPart(
             ABOUT_PREAMBLE + about, dynamic=True)]
     return Agent(model, toolsets=toolsets, instructions=instructions,
+                 capabilities=[Hooks(before_model_request=_unreasoned)],
                  model_settings=ModelSettings(
                      cache=True, thinking=thinking,
                      request_timeout=REQUEST_TIMEOUT))
+
+
+async def _unreasoned(ctx, request_context):
+    """The request with :func:`without_earlier_reasoning`'s messages.
+
+    Only what this request sends: the run's history, and so the thread's file,
+    keeps every reasoning part for the page to show.
+    """
+    request_context.messages = without_earlier_reasoning(
+        request_context.messages)
+    return request_context
+
+
+def without_earlier_reasoning(messages: list) -> list:
+    """``messages`` with no reasoning from the turns before the current one.
+
+    A turn's reasoning quotes what it read, the owner's « À propos de moi »
+    included: replayed, a text cleared would still be sent and obeyed in every
+    thread that saw it (#1723). The current turn, from the last question on,
+    keeps its own: a provider may need it back within its tool loop
+    (Anthropic's signed thinking, OpenAI's reasoning items), and none needs an
+    earlier turn's (Anthropic drops it, DeepSeek refuses it).
+
+    The text and tool calls of an earlier response lose their provider ``id``
+    too: OpenAI's Responses API refuses a replayed item whose reasoning item
+    is missing, and replays it by content without one. The messages are not
+    changed in place; a response left with no part is dropped.
+    """
+    from dataclasses import replace
+
+    from pydantic_ai.messages import (
+        ModelRequest, ModelResponse, TextPart, ThinkingPart, ToolCallPart,
+        UserPromptPart,
+    )
+    asked = max((i for i, message in enumerate(messages)
+                 if isinstance(message, ModelRequest) and any(
+                     isinstance(part, UserPromptPart)
+                     for part in message.parts)), default=0)
+    kept = []
+    for message in messages[:asked]:
+        if isinstance(message, ModelResponse):
+            parts = [replace(part, id=None)
+                     if isinstance(part, (TextPart, ToolCallPart)) else part
+                     for part in message.parts
+                     if not isinstance(part, ThinkingPart)]
+            if not parts:
+                continue
+            message = replace(message, parts=parts)
+        kept.append(message)
+    return kept + list(messages[asked:])
 
 
 def build_extractor(model, output_type, instructions: str):

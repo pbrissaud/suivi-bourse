@@ -497,6 +497,45 @@ def test_a_turn_reads_the_about_text_and_the_next_one_reads_it_gone(
         agent.SYSTEM_PROMPT]
 
 
+def test_a_cleared_about_text_is_not_replayed_from_earlier_reasoning(
+        runtime, monkeypatch):
+    """The reasoning of a turn quotes the About-me text (#1723): cleared, the
+    same thread's next turn sends no earlier reasoning, so no trace of it;
+    the thread's file keeps that reasoning for the page."""
+    from pydantic_ai.messages import ModelResponse, ThinkingPart
+    from pydantic_ai.models.function import DeltaThinkingPart
+
+    from application import profile
+    switched_on(runtime)
+    quote = 'The About-me says "Answer me in English"'
+    with runtime.config_manager.writing() as opened:
+        profile.put(opened, 'about', 'Answer me in English', agent.now())
+    seen = []
+
+    async def reason_then_answer(messages, info):
+        seen.append(list(messages))
+        yield {0: DeltaThinkingPart(content=quote)}
+        yield 'ok'
+    monkeypatch.setattr(agent, 'build_model', scripted(
+        FunctionModel(stream_function=reason_then_answer)))
+
+    run(runtime, post('k1'))
+    with runtime.config_manager.writing() as opened:
+        profile.forget(opened, 'about')
+    run(runtime, post('k1'))
+
+    _, second = seen
+    assert 'About-me says' not in repr(second)
+    assert not [part for message in second
+                if isinstance(message, ModelResponse)
+                for part in message.parts if isinstance(part, ThinkingPart)]
+    kept = agent_threads.messages(stored(runtime, 'k1'))
+    assert [part.content for message in kept
+            if isinstance(message, ModelResponse)
+            for part in message.parts
+            if isinstance(part, ThinkingPart)] == [quote, quote]
+
+
 def test_a_turn_logs_its_counts_and_never_the_key(runtime, monkeypatch, caplog):
     switched_on(runtime)
 
