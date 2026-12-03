@@ -12,6 +12,7 @@ store reads in worker threads of its own.
 """
 import json
 import math
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
@@ -101,6 +102,18 @@ def turn_refusal(error: ModelAPIError) -> str:
     return agent.refusal(None, error.body, 'turn')
 
 
+#: Pydantic AI's words when a tool's calls are refused past its retry budget;
+#: it raises no narrower type than :class:`UnexpectedModelBehavior` for it.
+_OUT_OF_RETRIES = re.compile(r"Tool '[^']+' exceeded max retries count of")
+
+
+def _out_of_retries(error: Exception) -> bool:
+    """The turn ended on a tool the model never called right."""
+    return (isinstance(error, UnexpectedModelBehavior)
+            and not isinstance(error, ModelAPIError)
+            and bool(_OUT_OF_RETRIES.match(str(error))))
+
+
 @dataclass
 class _EventStream(VercelAIEventStream):
     """The stock stream, with a provider failure told in the provider's words."""
@@ -113,8 +126,9 @@ class _EventStream(VercelAIEventStream):
 
         Only a provider's failure is put in the provider's mouth, and carries
         the ``reason`` the page translates (#1269); anything else (a bug of
-        ours) is said as the agent's, as plain text, and a turn past its
-        limits with the reason ``limit``.
+        ours) is said as the agent's, as plain text, a turn past its
+        limits with the reason ``limit``, and a tool the model kept calling
+        wrong with the reason ``tool``.
         """
         http = error if isinstance(error, ModelHTTPError) else None
         said = agent.said(http.body if http else None, str(error), self.secret)
@@ -132,6 +146,11 @@ class _EventStream(VercelAIEventStream):
         elif isinstance(error, UsageLimitExceeded):
             text = json.dumps({
                 'error': text, 'provider': speaker, 'reason': 'limit'})
+        elif _out_of_retries(error):
+            # A tool the model kept calling wrong (#1722): the page says so
+            # in the owner's words, the English stays behind the reason.
+            text = json.dumps({
+                'error': text, 'provider': speaker, 'reason': 'tool'})
         async for chunk in super().on_error(error):
             if isinstance(chunk, ErrorChunk):
                 chunk = ErrorChunk(error_text=text)
