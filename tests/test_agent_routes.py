@@ -170,9 +170,11 @@ def test_an_agent_switched_off_answers_404_and_builds_no_client(
         raise AssertionError('a provider client was built')
     from pydantic_ai.models.anthropic import AnthropicModel
     from pydantic_ai.models.ollama import OllamaModel
-    from pydantic_ai.models.openai import OpenAIChatModel
+    from pydantic_ai.models.openai import (
+        OpenAIChatModel, OpenAIResponsesModel)
     from pydantic_ai.providers.openai import OpenAIProvider
-    for built in (AnthropicModel, OpenAIChatModel, OllamaModel, OpenAIProvider):
+    for built in (AnthropicModel, OpenAIChatModel, OpenAIResponsesModel,
+                  OllamaModel, OpenAIProvider):
         monkeypatch.setattr(built, '__init__', refused)
 
     assert run(runtime, post('k1')).status_code == 404
@@ -768,8 +770,12 @@ def stop(runtime, thread_id='k1', text='Que se passe-t-il si je vends ?',
 
 
 def kinds(thread):
+    """The kinds of the thread's parts, without the record of the effort in
+    force that Pydantic AI keeps beside the first question (it is never sent
+    to the model as such)."""
     return [part['part_kind'] for message in thread['messages']
-            for part in message['parts']]
+            for part in message['parts']
+            if part['part_kind'] != 'model-settings-delta']
 
 
 def shown(runtime, thread_id='k1'):
