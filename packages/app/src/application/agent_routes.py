@@ -109,9 +109,11 @@ _OUT_OF_RETRIES = re.compile(r"Tool '[^']+' exceeded max retries count of")
 
 def _out_of_retries(error: Exception) -> bool:
     """The turn ended on a tool the model never called right."""
-    return (isinstance(error, UnexpectedModelBehavior)
-            and not isinstance(error, ModelAPIError)
-            and bool(_OUT_OF_RETRIES.match(str(error))))
+    if not isinstance(error, UnexpectedModelBehavior):
+        return False
+    if isinstance(error, ModelAPIError):
+        return False
+    return bool(_OUT_OF_RETRIES.match(str(error)))
 
 
 @dataclass
