@@ -42,23 +42,20 @@ def _row_count(opened) -> int:
 
 
 # --------------------------------------------------------------------------- #
-# The registry: three keys, the predicate and the log's text in code
+# The registry: two keys, the predicate and the log's text in code
 # --------------------------------------------------------------------------- #
 
-def test_the_registry_is_closed_at_three_keys():
-    """Their sentence is said at the refusal of the upload instead, at the instant
-    of the gesture — so the keys are gone from the catalogue and from the
-    listing alike, rather than moved.
+def test_the_registry_is_closed_at_two_keys():
+    """The version 4 facts are gone from the catalogue and from the listing
+    alike, rather than moved: 5.4 stops checking for what 5.0 stopped reading.
     """
     assert [spec.key for spec in facts.SPECS] == [
-        facts.UNREAD_ENVIRONMENT,
         facts.RECONSTRUCTION_RUNNING,
         facts.ASSUMED_BASE_CURRENCY,
     ]
     assert 'base_currency' not in facts.BY_KEY
-    assert 'legacy_config_file' not in facts.BY_KEY
-    assert 'legacy_settings_file' not in facts.BY_KEY
-    # Exactly one of them is an event; the other two are recomputed.
+    assert 'unread_environment' not in facts.BY_KEY
+    # Exactly one of them is an event; the other is recomputed.
     assert [spec.key for spec in facts.SPECS
             if spec.kind == facts.RECORDED] == [
         facts.ASSUMED_BASE_CURRENCY]
@@ -84,36 +81,8 @@ def test_an_unknown_key_is_refused_rather_than_invented(store):
 
 
 # --------------------------------------------------------------------------- #
-# The two derivable ones: recomputed from their source, no stored existence
+# The derivable one: recomputed from its source, no stored existence
 # --------------------------------------------------------------------------- #
-
-def test_a_retired_variable_arms_and_its_unsetting_disarms(store):
-    """The state is derivable, so unsetting the variable removes the row.
-
-    Nothing of the installation fact survives its own predicate — the property
-    the two ``stat``-based installation facts used to carry, held here by the
-    one derivable observation that is left with a subject the owner can end.
-
-    """
-    context = facts.Context(unread_variables=('SB_EXECUTOR_POOL',))
-
-    found = facts.refresh(store, context)
-    assert facts.UNREAD_ENVIRONMENT in _keys(found)
-    assert dict(found[0].detail)['variables'] == ['SB_EXECUTOR_POOL']
-
-    gone = facts.Context(unread_variables=())
-    assert _keys(facts.refresh(store, gone)) == []
-    assert _row_count(store) == 0
-
-
-def test_unread_variables_arm_and_are_named(store):
-    context = facts.Context(
-        unread_variables=('SB_EXECUTOR_POOL', 'INFLUXDB_TOKEN'))
-    found = facts.refresh(store, context)
-    assert _keys(found) == [facts.UNREAD_ENVIRONMENT]
-    assert found[0].detail['variables'] == ['SB_EXECUTOR_POOL', 'INFLUXDB_TOKEN']
-    assert 'SB_EXECUTOR_POOL' in found[0].message
-
 
 def test_a_running_reconstruction_arms_and_its_conclusion_disarms(store):
     running = facts.Context(reconstruction=(1, 3))
@@ -178,7 +147,7 @@ def test_a_source_this_process_cannot_see_neither_arms_nor_disarms(store):
 # --------------------------------------------------------------------------- #
 
 def test_a_fact_is_logged_once_and_carries_its_key(store, caplog):
-    context = facts.Context(unread_variables=('SB_EXECUTOR_POOL',))
+    context = facts.Context(reconstruction=(1, 3))
 
     with caplog.at_level(logging.INFO, logger='installation_facts'):
         facts.refresh(store, context)
@@ -187,17 +156,17 @@ def test_a_fact_is_logged_once_and_carries_its_key(store, caplog):
 
     lines = [record for record in caplog.records
              if record.context.get(
-                 'installation_fact') == facts.UNREAD_ENVIRONMENT]
+                 'installation_fact') == facts.RECONSTRUCTION_RUNNING]
     assert len(lines) == 1
     # ``context`` is what ``logfmt_logger`` renders as key=value pairs, so the
     # headless channel is parseable rather than a sentence to grep.
     assert lines[0].context['first_seen_at']
-    assert 'SB_EXECUTOR_POOL' in lines[0].getMessage()
+    assert '1 of 3' in lines[0].getMessage()
 
 
 def test_a_readvised_predicate_is_logged_again(store, caplog):
-    standing = facts.Context(unread_variables=('SB_EXECUTOR_POOL',))
-    gone = facts.Context(unread_variables=())
+    standing = facts.Context(reconstruction=(1, 3))
+    gone = facts.Context(reconstruction=(3, 3))
 
     with caplog.at_level(logging.INFO, logger='installation_facts'):
         facts.refresh(store, standing)
@@ -206,7 +175,7 @@ def test_a_readvised_predicate_is_logged_again(store, caplog):
 
     lines = [record for record in caplog.records
              if record.context.get(
-                 'installation_fact') == facts.UNREAD_ENVIRONMENT]
+                 'installation_fact') == facts.RECONSTRUCTION_RUNNING]
     assert len(lines) == 2
 
 
@@ -215,10 +184,10 @@ def test_a_readvised_predicate_is_logged_again(store, caplog):
 # --------------------------------------------------------------------------- #
 
 def test_an_acknowledged_fact_disappears_from_the_listing(store):
-    context = facts.Context(unread_variables=('SB_EXECUTOR_POOL',))
+    context = facts.Context(reconstruction=(1, 3))
     facts.refresh(store, context)
 
-    acknowledged = facts.acknowledge(store, facts.UNREAD_ENVIRONMENT)
+    acknowledged = facts.acknowledge(store, facts.RECONSTRUCTION_RUNNING)
     assert acknowledged.acknowledged is True
     assert acknowledged.acknowledged_at is not None
 
@@ -236,12 +205,12 @@ def test_the_acknowledgement_survives_a_restart(tmp_path):
     """
     from application import store as store_module
 
-    context = facts.Context(unread_variables=('SB_EXECUTOR_POOL',))
+    context = facts.Context(reconstruction=(1, 3))
 
     opened = store_module.open_store(tmp_path / 'store.duckdb')
     try:
         facts.refresh(opened, context)
-        facts.acknowledge(opened, facts.UNREAD_ENVIRONMENT)
+        facts.acknowledge(opened, facts.RECONSTRUCTION_RUNNING)
     finally:
         opened.close()
 
@@ -255,38 +224,37 @@ def test_the_acknowledgement_survives_a_restart(tmp_path):
 
 
 def test_an_acknowledged_fact_rearms_when_its_predicate_comes_back(store):
-    context = facts.Context(unread_variables=('SB_EXECUTOR_POOL',))
+    context = facts.Context(reconstruction=(1, 3))
 
     facts.refresh(store, context)
-    facts.acknowledge(store, facts.UNREAD_ENVIRONMENT)
+    facts.acknowledge(store, facts.RECONSTRUCTION_RUNNING)
     first_seen = store.query(
         'SELECT first_seen_at FROM installation_fact WHERE key = ?',
-        [facts.UNREAD_ENVIRONMENT])[0][0]
+        [facts.RECONSTRUCTION_RUNNING])[0][0]
 
-    facts.refresh(store, facts.Context(unread_variables=()))
+    facts.refresh(store, facts.Context(reconstruction=(3, 3)))
     assert _row_count(store) == 0
 
     facts.refresh(store, context)
 
     standing = facts.listing(store, context)
-    assert _keys(standing) == [facts.UNREAD_ENVIRONMENT]
+    assert _keys(standing) == [facts.RECONSTRUCTION_RUNNING]
     assert standing[0].acknowledged is False
     assert standing[0].first_seen_at >= first_seen.replace(tzinfo=timezone.utc)
 
 
 def test_acknowledging_what_is_not_standing_is_refused(store):
     with pytest.raises(facts.FactNotStanding):
-        facts.acknowledge(store, facts.UNREAD_ENVIRONMENT)
+        facts.acknowledge(store, facts.RECONSTRUCTION_RUNNING)
     with pytest.raises(facts.UnknownFact):
         facts.acknowledge(store, 'no_such_key')
 
 
 def test_acknowledging_twice_does_not_move_the_date(store):
-    facts.refresh(
-        store, facts.Context(unread_variables=('SB_EXECUTOR_POOL',)))
+    facts.refresh(store, facts.Context(reconstruction=(1, 3)))
 
-    first = facts.acknowledge(store, facts.UNREAD_ENVIRONMENT)
-    second = facts.acknowledge(store, facts.UNREAD_ENVIRONMENT)
+    first = facts.acknowledge(store, facts.RECONSTRUCTION_RUNNING)
+    second = facts.acknowledge(store, facts.RECONSTRUCTION_RUNNING)
     assert first.acknowledged_at == second.acknowledged_at
 
 

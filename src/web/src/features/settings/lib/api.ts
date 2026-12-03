@@ -52,8 +52,6 @@ export interface SettingDescription {
 export interface ConfigResponse {
   log_level: string
   settings: SettingDescription[]
-  /** Set in the environment and obeyed by nothing. Computed, so it cannot drift. */
-  unread_environment: string[]
 }
 
 /** What `PUT /api/settings` answers: the new list, what moved, and what it reached. */

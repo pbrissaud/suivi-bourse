@@ -1,8 +1,6 @@
 """Unit tests for main.ConfigurationManager.
 
 These tests exercise ConfigurationManager in isolation:
-  * naming the two v4 files this version no longer reads — `config.yaml` (issue
-    #711) and `settings.yaml` (issue #698)
   * the ledger stamp the snapshot is keyed on (the store's stamp, and no file
     at all)
   * the caching contract of the snapshot build (identity reuse, force reload,
@@ -18,15 +16,9 @@ InfluxDB, no yfinance.
 There is **one loading path** since #711 — the event ledger — so no test here
 selects a mode, and none can.
 
-The three tests that asked *where does it look* and *can a v4 file move it*
-went with the question; what a v4 ``settings.yaml`` must not be able to do is
-still held, on the ledger it would change
-(``test_a_v4_accounts_block_declares_nothing``) and on the cache key it must
-not move. ``seeded`` below is how a test that wants a populated ledger gets
-one.
+``seeded`` below is how a test that wants a populated ledger gets one.
 """
 
-import os
 import threading
 import time
 from datetime import date
@@ -39,11 +31,6 @@ from application import main
 from application.events.loader import EventLoader
 from application.main import ConfigurationManager
 from application.events.validator import EventValidationError
-
-
-def _write_settings(config_dir, text):
-    """Write a settings.yaml into the config dir."""
-    (config_dir / "settings.yaml").write_text(text, encoding="utf-8")
 
 
 def seeded(config_dir, drop=None):
@@ -73,39 +60,6 @@ def _correct_one_row(cm, symbol='AAPL', quantity=11.0):
 
 
 # --------------------------------------------------------------------------- #
-# The v4 file that is found and not read (issue #711)
-# --------------------------------------------------------------------------- #
-def test_a_config_yaml_is_named_at_startup(tmp_path, mocker):
-    """Four empty pages read as "the update erased my portfolio" without this.
-
-    The file itself is left exactly where its owner put it: nothing is migrated,
-    renamed or deleted.
-    """
-    legacy = tmp_path / "config.yaml"
-    legacy.write_text("shares:\n- name: Apple\n  symbol: AAPL\n", encoding="utf-8")
-    warn = mocker.patch.object(main.app_logger, "warning")
-
-    cm = ConfigurationManager(config_dir=str(tmp_path))
-    assert cm.report_unread_files() == [str(legacy)]
-
-    warn.assert_called_once()
-    message = warn.call_args.args[0]
-    assert "config.yaml" in message
-    # It names no folder any more: there is nowhere to look, so the
-    # sentence says what a portfolio is made of instead of where it is found.
-    assert str(tmp_path / "events") not in message
-    assert legacy.exists()                       # and touches nothing
-
-
-def test_nothing_is_named_when_there_is_no_legacy_file(tmp_path, mocker):
-    """An install that never ran a manual v4 gets no warning at all."""
-    warn = mocker.patch.object(main.app_logger, "warning")
-    cm = ConfigurationManager(config_dir=str(tmp_path))
-    assert cm.report_unread_files() == []
-    warn.assert_not_called()
-
-
-# --------------------------------------------------------------------------- #
 # the cache key: ledger.stamp
 # --------------------------------------------------------------------------- #
 def test_cache_key_reflects_the_ledger_not_the_files(tmp_path, events_dir):
@@ -122,9 +76,8 @@ def test_cache_key_reflects_the_ledger_not_the_files(tmp_path, events_dir):
     key = ledger.stamp(cm.store)
     assert key is not None
     assert str(events_dir / "2024.csv") not in key
-    # And no file at all is named in it since #698: settings.yaml's mtime left
-    # with the accounts block it used to carry, so the store alone decides
-    # whether a published snapshot is stale.
+    # And no file at all is named in it: the store alone decides whether a
+    # published snapshot is stale.
     assert str(tmp_path) not in key
 
 
@@ -148,7 +101,7 @@ def test_cache_key_follows_the_rows_and_nothing_else(tmp_path, events_dir):
 
 
 def test_cache_key_none_when_the_ledger_is_empty(tmp_path):
-    """Nothing imported and no settings.yaml yields a None key."""
+    """Nothing imported yields a None key."""
     cm = ConfigurationManager(config_dir=str(tmp_path))
     # Nothing was ever written to this store, so there is nothing to fingerprint.
     assert ledger.stamp(cm.store) is None
@@ -404,63 +357,6 @@ def test_an_empty_portfolio_is_not_a_rejection(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# The v4 settings.yaml: named, never read (issue #698)
-# --------------------------------------------------------------------------- #
-def test_a_settings_yaml_is_named_at_startup(tmp_path, mocker):
-    """The same gesture ``config.yaml`` gets: name it, do not read it, keep it.
-
-    A v4 owner opening v5 has to be told which file stopped being read, or the
-    accounts they declared in it look like accounts the update lost.
-    """
-    settings = tmp_path / "settings.yaml"
-    settings.write_text("accounts:\n- id: PEA\n  type: PEA\n  currency: EUR\n",
-                        encoding="utf-8")
-    warn = mocker.patch.object(main.app_logger, "warning")
-
-    cm = ConfigurationManager(config_dir=str(tmp_path))
-    assert cm.report_unread_files() == [str(settings)]
-
-    message = warn.call_args.args[0]
-    assert "settings.yaml" in message
-    assert "id, type, label" in message   # says how to declare them instead
-    assert settings.exists()              # and touches nothing
-
-
-def test_a_v4_accounts_block_declares_nothing(tmp_path, events_dir):
-    """Never read means never obeyed, and the observable proof is the ledger.
-
-    The fixture's events carry no ``account`` column. If the block were read,
-    declaring ``PEA`` would make every one of those rows invalid; instead they
-    import exactly as before and fall into ``default``.
-    """
-    _write_settings(
-        tmp_path,
-        "accounts:\n  - id: PEA\n    type: PEA\n    currency: EUR\n")
-    cm = seeded(tmp_path, events_dir)
-
-    snapshot = cm.reload()
-    assert snapshot.accounts is None
-    assert {s["account"] for s in snapshot.shares} == {"default"}
-
-
-def test_touching_settings_yaml_does_not_invalidate_the_cache(tmp_path, events_dir):
-    """It used to join the key, because the accounts block was read from it.
-
-    Now that nothing reads it, a key that still watched it would rebuild the
-    whole configuration every time a v4 file was touched by anything at all.
-    """
-    _write_settings(tmp_path, "mode: events\n")
-    cm = ConfigurationManager(config_dir=str(tmp_path))
-
-    key_before = cm.current().cache_key
-    settings = tmp_path / "settings.yaml"
-    st = settings.stat()
-    os.utime(settings, (st.st_atime, st.st_mtime + 100))
-
-    assert ledger.stamp(cm.store) == key_before
-
-
-# --------------------------------------------------------------------------- #
 # current().tracked_windows: the reference ticker nobody bought (issue #982)
 # --------------------------------------------------------------------------- #
 def test_naming_no_reference_tracks_exactly_what_is_held(tmp_path, events_dir):
@@ -532,22 +428,3 @@ def test_an_empty_ledger_tracks_nothing_even_with_a_reference_named(tmp_path):
 
     assert snapshot.events == []
     assert snapshot.tracked_windows("CW8.PA") == {}
-
-
-def test_the_v4_warning_never_logs_the_home_path(tmp_path, monkeypatch, mocker):
-    """The warning reaches the Journal and its export: no user name (#1580)."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    config_dir = tmp_path / ".config" / "SuiviBourse"
-    config_dir.mkdir(parents=True)
-    (config_dir / "config.yaml").write_text("{}\n")
-    (config_dir / "settings.yaml").write_text("{}\n")
-    warn = mocker.patch.object(main.app_logger, "warning")
-
-    ConfigurationManager().report_unread_files()
-
-    messages = [call.args[0] for call in warn.call_args_list]
-    assert len(messages) == 2
-    for message in messages:
-        assert str(tmp_path) not in message
-        assert "~/.config/SuiviBourse/" in message
-        assert "5.4" in message

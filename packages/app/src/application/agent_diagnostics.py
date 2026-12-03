@@ -65,8 +65,7 @@ so figures over the past are incomplete until `complete` reaches `total`.
 has not put to sleep; `message` says it in words. `installation_facts`: \
 what the installation was told and has not acknowledged.
 - `settings`: each setting's `value`, and whether the owner `stored` it or \
-it is the `default`. `log_level` and `unread_environment` (environment \
-variables that are set and no longer read) complete the configuration.
+it is the `default`. `log_level` completes the configuration.
 
 `advisories`, `installation_facts` and `settings` are read from the store. \
 When the store cannot answer they are `null` and `store_fault` says why: \
@@ -247,7 +246,6 @@ class SystemStatus(TypedDict):
     errors: List[JobError]
     symbols: List[SymbolState]
     log_level: str
-    unread_environment: List[str]
     advisories: Optional[List[Advisory]]
     installation_facts: Optional[List[Fact]]
     settings: Optional[List[Setting]]
@@ -359,7 +357,6 @@ def system_status(runtime, checker=None,
             symbols, recorder.ingest(), recorder.perf()),
         'symbols': [_symbol(symbol.to_dict()) for symbol in symbols],
         'log_level': main.current_log_level(),
-        'unread_environment': installation_facts.unread_environment(),
         'advisories': stored['advisories'],
         'installation_facts': stored['installation_facts'],
         'settings': stored['settings'],

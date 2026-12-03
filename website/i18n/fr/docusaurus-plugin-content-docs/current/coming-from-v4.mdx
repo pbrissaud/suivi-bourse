@@ -7,12 +7,12 @@ Cette page fait passer une installation SuiviBourse 4 à la version 5. Vous
 installez la version 5 à côté de la version 4, vous lui donnez vos fichiers
 d’événements, puis vous comparez les deux avant de retirer la version 4.
 
-:::warning La version 5.3 est la dernière à reconnaître les fichiers de la version 4
-À partir de la version 5.4, l’application ne cherche plus les fichiers ni les
-variables de la version 4 : elle ne signale plus un `config.yaml` ou un
-`settings.yaml` monté, et ne les refuse plus à l’import. Les fichiers
-d’événements aux colonnes de la version 4 s’importent toujours. Passez de la
-version 4 avec la 5.3 ou une version antérieure.
+:::note Migrez avec la version 5.3
+La version 5.3 est la dernière à reconnaître les fichiers et les variables de
+la version 4. Suivez les étapes ci-dessous avec l’image
+`ghcr.io/pbrissaud/suivi-bourse:5.3`, puis passez à la dernière version une fois
+les chiffres concordants. Les fichiers d’événements aux colonnes de la
+version 4 s’importent dans toutes les versions.
 :::
 
 ## Ce qui est repris {#what-carries-over}
@@ -41,13 +41,13 @@ La version 5 est `ghcr.io/pbrissaud/suivi-bourse`.
    `settings.yaml`.
 
 Ne montez jamais ce répertoire dans la version 5, et ne partagez pas de volume
-entre les deux. S’il est monté, la version 5 écrit dans son journal qu’elle
-ignore `settings.yaml` ou `config.yaml`.
+entre les deux.
 
 ## Les étapes {#steps}
 
-1. Lancez la version 5 sur un nouveau volume, comme dans
-   [Installer avec Docker](./get-started.mdx). La version 4 n’utilise pas le
+1. Lancez la version 5.3 sur un nouveau volume, comme dans
+   [Installer avec Docker](./get-started.mdx), avec l’étiquette d’image `5.3` à
+   la place de `5`. La version 4 n’utilise pas le
    port 8080 : les deux peuvent tourner en même temps.
 2. Ouvrez [http://localhost:8080](http://localhost:8080). Sur le premier écran,
    choisissez la devise dans laquelle vos montants de la version 4 sont écrits.
@@ -62,6 +62,8 @@ ignore `settings.yaml` ou `config.yaml`.
 7. Comparez les deux versions. Voir [Le rapprochement](#the-reconciliation).
 8. Quand les chiffres concordent, arrêtez la version 4 et retirez ses volumes.
    Voir [Retirer la version 4](#remove-v4).
+9. Remettez l’étiquette d’image `5` et mettez à jour. Voir
+   [Sauvegarder et mettre à jour](./backup-and-update.mdx).
 
 ## Vos fichiers d’événements {#your-event-files}
 

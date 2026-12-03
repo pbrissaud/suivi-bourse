@@ -1,13 +1,11 @@
 """The installation facts — a tiny table carrying an acknowledgement."""
 import logging
-import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from logfmt_logger import getLogger
 
-from application import boot_env
 from application import fx
 from application import instants
 
@@ -19,7 +17,6 @@ RECORDED = 'recorded'
 
 UNOBSERVED = object()
 
-UNREAD_ENVIRONMENT = 'unread_environment'
 RECONSTRUCTION_RUNNING = 'reconstruction_running'
 ASSUMED_BASE_CURRENCY = 'assumed_base_currency'
 
@@ -29,14 +26,12 @@ class UnknownFact(KeyError):
 
 
 class FactNotStanding(LookupError):
-    """The key is one of the three, and nothing is standing under it right now."""
+    """The key is one of the two, and nothing is standing under it right now."""
 
 
 @dataclass(frozen=True)
 class Context:
     """What the derivable observations read, gathered by the caller."""
-
-    unread_variables: Optional[Tuple[str, ...]] = None
 
     reconstruction: Optional[Tuple[int, int]] = None
 
@@ -49,15 +44,9 @@ class Context:
         return total > 0 and complete >= total
 
 
-def unread_environment(env: Optional[Mapping[str, str]] = None) -> List[str]:
-    """The ``SB_*``/``INFLUXDB_*`` variables that are set and no longer read."""
-    return list(boot_env.unread(os.environ if env is None else env))
-
-
 def observe(ingestion=None) -> 'Context':
     """Gather what the derivable installation facts' predicates read (#709)."""
     return Context(
-        unread_variables=tuple(unread_environment()),
         reconstruction=(None if ingestion is None
                         else ingestion.reconstruction_state()),
     )
@@ -99,15 +88,6 @@ class InstallationFact:
             'message': self.message,
             'detail': self.detail,
         }
-
-
-def _observe_unread_environment(opened, context: Context):
-    """The ``SB_*`` / ``INFLUXDB_*`` variables that are set and obeyed by nothing."""
-    if context.unread_variables is None:
-        return UNOBSERVED
-    if not context.unread_variables:
-        return None
-    return {'variables': list(context.unread_variables)}
 
 
 def _observe_reconstruction(opened, context: Context):
@@ -160,16 +140,6 @@ def _observe_assumed_base_currency(opened, context: Context):
     }
 
 
-def _say_unread_environment(detail: Mapping[str, Any]) -> str:
-    variables = detail['variables']
-    return (
-        f"{len(variables)} environment variable(s) are set and read by nothing: "
-        f"{', '.join(variables)}. The settings they named live in the store "
-        f"since v5 — set them on the settings page, or with one "
-        f"PUT /api/settings — and those that were removed have no replacement "
-        f"at all. Unset them, or acknowledge this notice.")
-
-
 def _say_reconstruction(detail: Mapping[str, Any]) -> str:
     return (
         f"The historical reconstruction is running: {detail['complete']} of "
@@ -191,10 +161,6 @@ def _say_assumed_base_currency(detail: Mapping[str, Any]) -> str:
 
 
 SPECS: Tuple[FactSpec, ...] = (
-    FactSpec(
-        UNREAD_ENVIRONMENT, DERIVED, _observe_unread_environment,
-        _say_unread_environment,
-        'Environment variables are set that this version reads for nothing.'),
     FactSpec(
         RECONSTRUCTION_RUNNING, DERIVED, _observe_reconstruction,
         _say_reconstruction,
@@ -228,7 +194,7 @@ class _Row:
 
 
 def _rows(opened) -> Dict[str, _Row]:
-    """Every row the table holds, by key. It has three at the very most."""
+    """Every row the table holds, by key. It has two at the very most."""
     return {
         key: _Row(key, instants.utc(first_seen_at), instants.utc(acknowledged_at))
         for key, first_seen_at, acknowledged_at in opened.query(
@@ -360,7 +326,6 @@ def _fact(spec: FactSpec, row: _Row,
 __all__ = [
     'InstallationFact', 'FactSpec', 'Context', 'UnknownFact',
     'FactNotStanding', 'DERIVED', 'RECORDED', 'UNOBSERVED',
-    'UNREAD_ENVIRONMENT',
     'RECONSTRUCTION_RUNNING', 'ASSUMED_BASE_CURRENCY',
     'SPECS', 'BY_KEY', 'spec_for',
     'refresh', 'record', 'listing', 'acknowledge',

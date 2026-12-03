@@ -16,7 +16,6 @@ the one the runtime tab renders (#806) — and the module they observed
 is gone.
 """
 
-from application import installation_facts
 import threading
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
@@ -1005,90 +1004,6 @@ def test_apply_dials_ignores_the_unanswered_currency(store, mocker):
     m.ctx.apply_dials(settings_registry.defaults())  # carries base_currency=None
 
     assert m.ctx.regular_interval == 120
-
-
-def test_a_retired_environment_variable_is_named_and_not_obeyed(monkeypatch):
-    monkeypatch.setenv("SB_REGULAR_INTERVAL", "600")
-
-    assert "SB_REGULAR_INTERVAL" in installation_facts.unread_environment()
-
-
-def test_a_variable_the_app_still_reads_is_not_in_the_notice(monkeypatch):
-    monkeypatch.setenv("SB_WEB_PORT", "9000")
-
-    assert "SB_WEB_PORT" not in installation_facts.unread_environment()
-
-
-def test_a_compose_only_variable_is_not_in_the_notice(monkeypatch):
-    """Naming them would suggest the app once obeyed them. It never did."""
-    monkeypatch.setenv("SB_VERSION", "5")
-    monkeypatch.setenv("SB_UID", "501")
-
-    found = installation_facts.unread_environment()
-
-    assert "SB_VERSION" not in found and "SB_UID" not in found
-
-
-def test_a_blank_retired_variable_is_not_reported(monkeypatch):
-    """Compose renders an undefined substitution as an empty string."""
-    monkeypatch.setenv("SB_PERF_INTERVAL", "")
-
-    assert "SB_PERF_INTERVAL" not in installation_facts.unread_environment()
-
-
-def test_the_notice_is_one_line_and_not_one_per_variable(monkeypatch, mocker):
-    """Five warnings would bury the sentence that matters: where the dials went."""
-    monkeypatch.setenv("SB_REGULAR_INTERVAL", "600")
-    monkeypatch.setenv("SB_PERF_INTERVAL", "120")
-    warn = mocker.patch.object(main.app_logger, "warning")
-
-    main.report_unread_environment()
-
-    warn.assert_called_once()
-    assert "SB_REGULAR_INTERVAL" in warn.call_args.args[0]
-    assert "SB_PERF_INTERVAL" in warn.call_args.args[0]
-
-
-def test_nothing_is_logged_when_there_is_nothing_to_say(mocker):
-    """A clean environment gets no line at all — an install that set nothing
-    must not read a warning about it (#740)."""
-    mocker.patch.object(installation_facts, "unread_environment",
-                        return_value=[])
-    warn = mocker.patch.object(main.app_logger, "warning")
-
-    assert main.report_unread_environment() == []
-    warn.assert_not_called()
-
-
-def test_a_start_up_that_kept_the_metrics_pair_names_both_of_them(
-        monkeypatch, mocker):
-    """An owner who wrote ``SB_PROMETHEUS_ENABLED`` and ``SB_METRICS_PORT`` into a
-    ``.env`` gets nothing on the second socket and no line about it unless the
-    boot names them — and the clause has to be the deleted one, since the
-    gauges became the health body and the runtime tab rather than a dial to
-    turn back on. One line for the two, like every other retired name.
-    """
-    monkeypatch.setenv("SB_PROMETHEUS_ENABLED", "true")
-    monkeypatch.setenv("SB_METRICS_PORT", "8081")
-    warn = mocker.patch.object(main.app_logger, "warning")
-
-    found = main.report_unread_environment()
-
-    assert "SB_PROMETHEUS_ENABLED" in found and "SB_METRICS_PORT" in found
-    warn.assert_called_once()
-    message = warn.call_args.args[0]
-    assert "SB_METRICS_PORT" in message and "SB_PROMETHEUS_ENABLED" in message
-
-
-def test_a_name_the_app_never_read_gets_no_instruction(monkeypatch, mocker):
-    """A typo must not send its author hunting for a dial that never existed."""
-    monkeypatch.setenv("SB_REGULAR_INTERVALL", "600")
-    warn = mocker.patch.object(main.app_logger, "warning")
-
-    main.report_unread_environment()
-
-    message = warn.call_args.args[0]
-    assert "SB_REGULAR_INTERVALL" in message
 
 
 # ---------------------------------------------------------------------------

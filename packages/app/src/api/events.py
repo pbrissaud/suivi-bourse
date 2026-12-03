@@ -118,8 +118,7 @@ def import_events():
         return bad_request("amounts_in is either 'base' or 'quote'")
 
     try:
-        root = current_runtime().documentation_url
-        parsed = uploads.merge([uploads.read(part.filename or '', part.stream, root)
+        parsed = uploads.merge([uploads.read(part.filename or '', part.stream)
                                 for part in sent])
         correspondence = uploads.mapping(request.args.get('map'),
                                          request.args.getlist('declare'))

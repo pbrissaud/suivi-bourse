@@ -14,7 +14,6 @@ these tests are what keep it that way as the call sites move.
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from application import installation_facts
 import pytest
 from apscheduler.schedulers.background import BackgroundScheduler
 
@@ -504,28 +503,16 @@ def test_a_failed_perf_recompute_records_the_error_it_only_logged(
 #
 # The dials moved into the store and are covered by ``test_settings.py``.
 
-def test_the_database_variables_are_gone_and_are_named_as_such(monkeypatch):
+def test_the_database_variables_are_gone():
     """#700. The three ``INFLUXDB_*`` names describe a server this version never
-    contacts, so they leave the inventory — and are **named** on the way out.
-
-    Removing them silently is what earns *"the token must be wrong"*: an install
-    upgrading from v4 keeps an InfluxDB container running beside the app,
-    answering healthchecks and receiving nothing.
-    """
-    monkeypatch.setenv("INFLUXDB_TOKEN", "apiv3_supersecret")
-    monkeypatch.setenv("INFLUXDB_HOST", "http://influxdb:8181")
-
+    contacts, so they are not in the inventory."""
     names = set(boot_env.READ)
     assert names.isdisjoint(
         {"INFLUXDB_HOST", "INFLUXDB_TOKEN", "INFLUXDB_DATABASE"})
 
-    assert "INFLUXDB_TOKEN" in installation_facts.unread_environment()
-    assert "INFLUXDB_HOST" in installation_facts.unread_environment()
-
 
 def test_the_dials_are_not_in_the_environment_list_any_more():
-    """#701: a dial has no environment form at all — not even a reported one.
-    """
+    """#701: a dial has no environment form at all."""
     names = set(boot_env.READ)
 
     assert names.isdisjoint({
@@ -567,15 +554,12 @@ def test_the_inventory_is_the_six_and_no_seventh():
                           "SB_DOCUMENTATION_URL"}
 
 
-def test_the_bundle_location_is_no_longer_an_environment_variable(monkeypatch):
+def test_the_bundle_location_is_no_longer_an_environment_variable():
     """``SB_STATIC_DIR`` leaves with #740 rather than becoming the seventh name.
 
     It existed for "anyone serving the bundle from elsewhere", and that person
     has no existence left: one image, one path, and a checkout resolves it from
-    the package. Setting it now does nothing and is *said* to do nothing.
+    the package.
     """
-    monkeypatch.setenv("SB_STATIC_DIR", "/somewhere/else")
-
     assert "SB_STATIC_DIR" not in boot_env.READ
-    assert "SB_STATIC_DIR" in installation_facts.unread_environment()
 
