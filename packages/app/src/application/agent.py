@@ -676,10 +676,14 @@ def build_model(config: dict):
         from pydantic_ai.providers.ollama import OllamaProvider
         return OllamaModel(name, provider=OllamaProvider(
             base_url=config['base_url'].rstrip('/') + '/v1'))
-    from pydantic_ai.models.openai import OpenAIChatModel
+    from pydantic_ai.models.openai import (
+        OpenAIChatModel, OpenAIResponsesModel)
     from pydantic_ai.providers.openai import OpenAIProvider
     if provider == 'openai':
-        return OpenAIChatModel(
+        # The Responses API, not Chat Completions: from GPT-5.4 on, OpenAI
+        # refuses tools on Chat Completions while the model reasons, and
+        # every turn of the agent sends its tools.
+        return OpenAIResponsesModel(
             name, provider=OpenAIProvider(api_key=config['api_key']))
     if provider == 'openai_compatible':
         # A local LiteLLM may take no key, and the OpenAI client refuses to be

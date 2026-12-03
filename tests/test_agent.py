@@ -59,13 +59,16 @@ def test_anthropic_is_an_anthropic_model():
     assert isinstance(agent.build_model(config('anthropic')), AnthropicModel)
 
 
-def test_openai_and_a_compatible_endpoint_are_both_openai_chat_models():
-    from pydantic_ai.models.openai import OpenAIChatModel
+def test_openai_answers_on_responses_and_a_compatible_endpoint_on_chat():
+    """OpenAI refuses tools on Chat Completions while GPT-5.4 and later
+    reason; a gateway may serve Chat Completions only."""
+    from pydantic_ai.models.openai import (
+        OpenAIChatModel, OpenAIResponsesModel)
     openai = agent.build_model(config('openai'))
     compatible = agent.build_model(
         config('openai_compatible', 'https://openrouter.ai/api/v1'))
 
-    assert isinstance(openai, OpenAIChatModel)
+    assert isinstance(openai, OpenAIResponsesModel)
     assert isinstance(compatible, OpenAIChatModel)
     assert compatible.base_url.rstrip('/') == 'https://openrouter.ai/api/v1'
 
@@ -145,6 +148,18 @@ ANSWER_EVENTS = [
                        'usage': {'output_tokens': 1}}),
     ('message_stop', {'type': 'message_stop'}),
 ]
+
+#: :data:`ANSWER` as the OpenAI Responses API gives it.
+RESPONSES_ANSWER = {
+    'id': 'resp_1', 'object': 'response', 'created_at': 0, 'model': 'm',
+    'status': 'completed', 'parallel_tool_calls': True, 'tool_choice': 'auto',
+    'tools': [], 'output': [{
+        'type': 'message', 'id': 'msg_1', 'role': 'assistant',
+        'status': 'completed',
+        'content': [{'type': 'output_text', 'text': 'ok', 'annotations': []}]}],
+    'usage': {'input_tokens': 10, 'output_tokens': 1, 'total_tokens': 11,
+              'input_tokens_details': {'cached_tokens': 0},
+              'output_tokens_details': {'reasoning_tokens': 0}}}
 
 CHAT_ANSWER = {'id': 'c1', 'object': 'chat.completion', 'created': 0,
                'model': 'm', 'choices': [{
@@ -264,15 +279,17 @@ def test_an_about_text_cleared_is_gone_from_the_next_turn(tmp_path):
 
 
 def test_an_openai_turn_carries_the_about_text_too(tmp_path):
-    step = (openai('gpt-5.6'), CHAT_ANSWER, 'low', ANSWER_EVENTS)
+    step = (openai('gpt-5.6'), RESPONSES_ANSWER, 'low', ANSWER_EVENTS)
 
     [sent] = run_turns(tmp_path, [step], ['I am a beginner'])
 
-    prompt, text, asked = sent['messages']
+    prompt, text, asked = sent['input']
     assert prompt['content'][0]['text'] == agent.SYSTEM_PROMPT
+    assert 'prompt_cache_breakpoint' in prompt['content'][0]
     assert text == {'role': 'system',
                     'content': agent.ABOUT_PREAMBLE + 'I am a beginner'}
     assert asked['role'] == 'user'
+    assert sent['tools'] and sent['reasoning']['effort'] == 'low'
 
 
 def test_the_prompt_changed_by_one_clause_only():
@@ -768,9 +785,10 @@ def anthropic(name):
 
 
 def openai(name):
-    from pydantic_ai.models.openai import OpenAIChatModel
+    """OpenAI as :func:`agent.build_model` builds it: the Responses API."""
+    from pydantic_ai.models.openai import OpenAIResponsesModel
     from pydantic_ai.providers.openai import OpenAIProvider
-    return lambda client: OpenAIChatModel(
+    return lambda client: OpenAIResponsesModel(
         name, provider=OpenAIProvider(api_key=KEY, http_client=client))
 
 
@@ -788,15 +806,15 @@ def test_an_anthropic_model_thinks_adaptively_at_the_chosen_effort(tmp_path, nam
 
 
 def test_gpt_5_5_gets_a_reasoning_effort(tmp_path):
-    sent = only(tmp_path, openai('gpt-5.5'), CHAT_ANSWER, 'medium')
+    sent = only(tmp_path, openai('gpt-5.5'), RESPONSES_ANSWER, 'medium')
 
-    assert sent['reasoning_effort'] == 'medium'
+    assert sent['reasoning']['effort'] == 'medium'
 
 
 def test_a_model_that_does_not_reason_is_sent_nothing_and_answers(tmp_path):
-    sent = only(tmp_path, openai('gpt-4.1'), CHAT_ANSWER, 'high')
+    sent = only(tmp_path, openai('gpt-4.1'), RESPONSES_ANSWER, 'high')
 
-    assert 'reasoning_effort' not in sent
+    assert 'reasoning' not in sent
 
 
 THOUGHT_EVENTS = [
@@ -826,8 +844,11 @@ def test_raising_the_level_mid_thread_keeps_the_thinking_in_the_history(tmp_path
         (model, ANSWER, 'low', THOUGHT_EVENTS),
         (model, ANSWER, 'high', ANSWER_EVENTS)])
 
+    # The request-level effort is the prompt cache's key: it stays the one the
+    # thread opened with, and the raised level rides on the last message.
     assert first['output_config']['effort'] == 'low'
-    assert second['output_config']['effort'] == 'high'
+    assert second['output_config']['effort'] == 'low'
+    assert second['messages'][-1]['output_config'] == {'effort': 'high'}
     thought = [block for message in second['messages']
                if isinstance(message['content'], list)
                for block in message['content'] if block['type'] == 'thinking']
@@ -838,11 +859,11 @@ def test_raising_the_level_mid_thread_keeps_the_thinking_in_the_history(tmp_path
 def test_a_thread_that_thought_on_anthropic_continues_on_openai(tmp_path):
     first, second = run_turns(tmp_path, [
         (anthropic('claude-sonnet-5-5'), ANSWER, 'low', THOUGHT_EVENTS),
-        (openai('gpt-5.5'), CHAT_ANSWER, 'low', ANSWER_EVENTS)])
+        (openai('gpt-5.5'), RESPONSES_ANSWER, 'low', ANSWER_EVENTS)])
 
     assert first['thinking']['type'] == 'adaptive'
-    assert second['reasoning_effort'] == 'low'
-    assert [m['role'] for m in second['messages']][-1] == 'user'
+    assert second['reasoning']['effort'] == 'low'
+    assert [m['role'] for m in second['input']][-1] == 'user'
 
 
 # ----------------------------------------------------- the search address --
