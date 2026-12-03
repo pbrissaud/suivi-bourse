@@ -408,7 +408,7 @@ const SURFACES: readonly Surface[] = [
           }),
         ),
       ),
-    open: () => screen.findByText('Équilibré'),
+    open: () => screen.findByText('Tolérance au risque : Équilibré'),
   },
   {
     // And a thread read back by its address: nothing of it is drawn, not even

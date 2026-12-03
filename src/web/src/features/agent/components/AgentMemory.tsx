@@ -57,7 +57,7 @@ export function AgentMemoryView() {
             {waiting.map((proposal) => (
               <li key={proposal.id}>
                 {/* Decided, the card and its buttons leave: the focus goes to the facts. */}
-                <FactCard proposal={proposal} onDecided={() => list.current?.focus()} />
+                <FactCard proposal={proposal} onDecided={() => list.current?.focus()} named />
               </li>
             ))}
           </ul>

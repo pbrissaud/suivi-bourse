@@ -378,7 +378,9 @@ describe('the memory page (#1619)', () => {
     expect(rows).toHaveLength(6)
     // The income says it is not sent, since no chip names it here.
     expect(rows[0]).toHaveTextContent(/^Revenu · non envoyé · 54\s321,00\s€Confirmé le /)
-    expect(within(rows[2]).getByText('Équilibré')).toBeInTheDocument()
+    // A rate or a tolerance names its fact: no conversation says which it is (#1724).
+    expect(within(rows[1]).getByText(/^Taux marginal : 30\s%$/)).toBeInTheDocument()
+    expect(within(rows[2]).getByText('Tolérance au risque : Équilibré')).toBeInTheDocument()
     expect(within(rows[2]).getByText(/^Confirmé le .*2026$/)).toBeInTheDocument()
     expect(within(rows[5]).getByText('Voilier · 2040')).toBeInTheDocument()
     for (const row of rows) {
@@ -399,7 +401,7 @@ describe('the memory page (#1619)', () => {
     )
     await user.click(within(list).getByRole('button', { name: 'Enregistrer' }))
 
-    expect(await within(list).findByText('Prudent')).toBeInTheDocument()
+    expect(await within(list).findByText('Tolérance au risque : Prudent')).toBeInTheDocument()
     expect(writes).toEqual([{ method: 'PUT', path: 'risk_tolerance', body: 'prudent' }])
     // Back from the editor, the focus is on the row's *Modifier*.
     expect(within(list).getByRole('button', { name: 'Modifier' })).toHaveFocus()
@@ -413,7 +415,7 @@ describe('the memory page (#1619)', () => {
     await user.click(await within(list).findByRole('button', { name: 'Oublier' }))
 
     expect(await within(list).findByText(fr['agent.memory.empty'])).toBeInTheDocument()
-    expect(within(list).queryByText('Équilibré')).not.toBeInTheDocument()
+    expect(within(list).queryByText(/Équilibré/)).not.toBeInTheDocument()
     expect(writes).toEqual([{ method: 'DELETE', path: 'risk_tolerance', body: null }])
     expect(list).toHaveFocus()
   })
@@ -478,18 +480,18 @@ describe('the proposals still waiting, on the memory page (#1621)', () => {
     const pending = await screen.findByRole('region', { name: 'En attente' })
     const cards = within(pending).getAllByRole('listitem')
     expect(cards).toHaveLength(2)
-    expect(cards[0]).toHaveTextContent(/^Retenir pour la suite : TMI 30\s%/)
-    expect(cards[1]).toHaveTextContent('Retenir pour la suite : Prudent')
+    expect(cards[0]).toHaveTextContent(/^Retenir pour la suite · Taux marginal : 30\s%/)
+    expect(cards[1]).toHaveTextContent('Retenir pour la suite · Tolérance au risque : Prudent')
     const list = await memory()
     expect(pending.compareDocumentPosition(list)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(within(list).getByText(fr['agent.memory.empty'])).toBeInTheDocument()
 
     await user.click(within(cards[0]).getByRole('button', { name: 'Confirmer' }))
 
-    expect(await within(list).findByText(/^TMI 30\s%$/)).toBeInTheDocument()
+    expect(await within(list).findByText(/^Taux marginal : 30\s%$/)).toBeInTheDocument()
     expect(decisions).toEqual(['merged marginal_rate'])
     expect(within(pending).getAllByRole('listitem')).toHaveLength(1)
-    expect(within(pending).queryByText(/TMI/)).not.toBeInTheDocument()
+    expect(within(pending).queryByText(/Taux marginal/)).not.toBeInTheDocument()
     // The card left with its buttons: the focus is on the facts it joined.
     expect(list).toHaveFocus()
   })
@@ -535,8 +537,30 @@ describe('the proposals still waiting, on the memory page (#1621)', () => {
     )
     await openPage('/agent/memory', 'Mémoire')
 
-    expect(await within(await memory()).findByText(/^TMI 30\s%$/)).toBeInTheDocument()
+    expect(await within(await memory()).findByText(/^Taux marginal : 30\s%$/)).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'En attente' })).not.toBeInTheDocument()
+  })
+
+  it('names the fact of a confirmed tolerance and of a pending one (#1724)', async () => {
+    waitingOn([tolerance])
+    server.use(
+      http.get(ROUTES.profile, () =>
+        HttpResponse.json({
+          facts: { risk_tolerance: full.facts.risk_tolerance },
+          projects: [],
+          about: null,
+        }),
+      ),
+    )
+    await openPage('/agent/memory', 'Mémoire')
+
+    const pending = await screen.findByRole('region', { name: 'En attente' })
+    expect(within(pending).getByRole('listitem')).toHaveTextContent(
+      /^Retenir pour la suite · Tolérance au risque : Prudent/,
+    )
+    expect(
+      await within(await memory()).findByText('Tolérance au risque : Équilibré'),
+    ).toBeInTheDocument()
   })
 
   it('draws no heading when nothing waits', async () => {
