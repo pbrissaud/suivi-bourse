@@ -12,7 +12,8 @@ from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from api import create_app
 from application import agent, profile, proposals
 from test_agent_routes import chunks, post, run, scripted, switched_on
-from test_mcp_server import _text, build_runtime, call, payload, rich_runtime
+from test_mcp_server import (
+    _text, build_runtime, call, listed, payload, rich_runtime)
 
 NOW = datetime(2026, 10, 16, 12, 0, tzinfo=timezone.utc)
 PROJECT = {'label': 'Maison', 'target_year': 2028}
@@ -499,3 +500,81 @@ def test_get_profile_leaves_the_about_text_out(tmp_path):
     assert set(answer) == {'facts', 'projects'}
     assert 'about' not in answer['facts']
     assert 'beginner' not in json.dumps(answer)
+
+
+# --------------------------------------- the value's type, #1722 --
+
+def test_the_tool_publishes_the_shapes_a_value_takes(tmp_path):
+    """With ``value: Any`` the schema was ``{}``, and a model that follows it
+    sent the marginal rate as text; the schema now names a number first."""
+    runtime, _ = build_runtime(tmp_path)
+
+    tool, = [t for t in listed(runtime) if t.name == 'propose_profile_fact']
+
+    shapes = tool.input_schema['properties']['value']['anyOf']
+    assert [shape['type'] for shape in shapes] == ['number', 'string', 'object']
+
+
+@pytest.mark.parametrize('said', ['0.3', ' 0,3 '])
+def test_a_marginal_rate_given_as_text_is_read_as_the_number(tmp_path, said):
+    runtime, opened = build_runtime(tmp_path)
+
+    answer = payload(call(runtime, 'propose_profile_fact',
+                          {'key': 'marginal_rate', 'value': said}))
+
+    assert answer['status'] == 'ready'
+    [(value,)] = opened.query('SELECT payload FROM proposal')
+    assert json.loads(value)['value'] == 0.3
+
+
+@pytest.mark.parametrize('said', ['30 %', 'nan'])
+def test_a_marginal_rate_text_that_spells_no_rate_is_still_refused(
+        tmp_path, said):
+    runtime, opened = build_runtime(tmp_path)
+
+    result = call(runtime, 'propose_profile_fact',
+                  {'key': 'marginal_rate', 'value': said})
+
+    assert result.is_error is True
+    assert '0.3 for 30 %' in _text(result)
+    assert opened.query('SELECT * FROM proposal') == []
+
+
+def test_a_turn_that_states_the_rate_as_text_makes_a_ready_card(
+        tmp_path, monkeypatch):
+    """The call staging saw from minimax (#1722) now makes the card."""
+    runtime = rich_runtime(tmp_path)
+    switched_on(runtime)
+    monkeypatch.setattr(agent, 'build_model', scripted(
+        FunctionModel(stream_function=_proposing('0.3'))))
+
+    streamed = chunks(run(runtime, post('t3')).text)
+
+    output = [c['output'] for c in streamed
+              if c['type'] == 'tool-output-available'][0]
+    assert output['key'] == 'marginal_rate' and output['status'] == 'ready'
+    assert not any(c['type'] in ('tool-output-error', 'error')
+                   for c in streamed)
+
+
+def test_a_tool_the_model_never_calls_right_ends_on_a_reason_not_the_raw_error(
+        tmp_path, monkeypatch):
+    """Past the retry budget the turn ends with the reason ``tool``, which the
+    page says in the owner's language; the English stays in ``error``."""
+    runtime = rich_runtime(tmp_path)
+    switched_on(runtime)
+
+    async def stream(messages, info):
+        yield {0: DeltaToolCall(
+            'propose_profile_fact',
+            json.dumps({'key': 'marginal_rate', 'value': [0.3]}),
+            tool_call_id=f'p{len(messages)}')}
+    monkeypatch.setattr(agent, 'build_model', scripted(
+        FunctionModel(stream_function=stream)))
+
+    streamed = chunks(run(runtime, post('t4')).text)
+
+    [error] = [json.loads(c['errorText']) for c in streamed
+               if c['type'] == 'error']
+    assert error['reason'] == 'tool'
+    assert 'exceeded max retries' in error['error']

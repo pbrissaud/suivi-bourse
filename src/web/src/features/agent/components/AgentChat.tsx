@@ -305,7 +305,9 @@ function AgentConversation() {
   const refused = streamFailed ? turnRefusal(error) : null
   // The turn passed the agent's own limits: no provider said anything.
   const limited = refused?.reason === 'limit'
-  const refusal = limited ? null : refused
+  // A tool the model kept calling wrong (#1722): no provider refused either.
+  const toolFailed = refused?.reason === 'tool'
+  const refusal = limited || toolFailed ? null : refused
   const retryButton = (
     <div className="flex flex-wrap items-center gap-4 pt-1">
       <Button variant="outline" onClick={retry}>
@@ -393,9 +395,11 @@ function AgentConversation() {
                           <p className="text-sm text-destructive">
                             {limited
                               ? t('agent.limit')
-                              : streamFailed
-                                ? errorSentence(error)
-                                : t('agent.failed.reloaded')}
+                              : toolFailed
+                                ? t('agent.toolFailed')
+                                : streamFailed
+                                  ? errorSentence(error)
+                                  : t('agent.failed.reloaded')}
                           </p>
                           {retryButton}
                         </div>

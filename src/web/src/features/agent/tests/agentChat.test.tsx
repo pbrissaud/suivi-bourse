@@ -230,6 +230,24 @@ describe('the states (4A)', () => {
     expect(within(alert).queryByRole('link')).not.toBeInTheDocument()
   })
 
+  it('says a tool the model kept calling wrong in French, never the retry error (#1722)', async () => {
+    switchedOn()
+    const said =
+      "The agent: Tool 'propose_profile_fact' exceeded max retries count of 1. Consider raising the retry limit"
+    scripted(
+      createChat()
+        .user(QUESTION)
+        .error(JSON.stringify({ error: said, provider: 'The agent', reason: 'tool' })),
+    )
+    const { user, main } = await openPage()
+    await ask(user, main, QUESTION)
+
+    const alert = await within(main).findByRole('alert')
+    expect(alert).toHaveTextContent('L’agent n’a pas pu faire sa proposition')
+    expect(alert).not.toHaveTextContent('exceeded max retries')
+    expect(within(alert).getByRole('button', { name: 'Réessayer' })).toBeInTheDocument()
+  })
+
   it('names the model on the composer, and says where the figures go', async () => {
     switchedOn()
     const { main } = await openPage()

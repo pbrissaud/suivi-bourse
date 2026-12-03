@@ -4,7 +4,7 @@ profile and two proposals, the only writes, on the one socket (#749, #1109,
 import json
 from datetime import date, datetime, timedelta, timezone
 from functools import cache
-from typing import Any, Dict, List, NotRequired, Optional, TypedDict
+from typing import Any, Dict, List, NotRequired, Optional, TypedDict, Union
 
 import duckdb
 from pydantic import StrictFloat, TypeAdapter, ValidationError
@@ -856,7 +856,8 @@ confirmation.
 
 `key` and `value`, one fact per call:
 - "income": {{"amount": <annual amount>}}, in the reporting currency.
-- "marginal_rate": the marginal tax rate as a fraction from 0 to 0.6.
+- "marginal_rate": the marginal tax rate as a number, a fraction from 0 to
+  0.6 (0.3 for 30 %), never text.
 - "risk_tolerance": "prudent", "balanced" or "dynamic".
 - "project": a new project, {{"label": <one line>, "target_year": <year>,
   "amount": <optional>}}; "project:<id>" changes the project of that id, as
@@ -868,6 +869,26 @@ these rules is refused in words naming the rule, and nothing is recorded.
 
 {_ABSENCE}
 """
+
+#: What ``propose_profile_fact`` takes as ``value``: a number (a marginal
+#: rate), a word (a risk tolerance) or an object (an income, a project). With
+#: ``Any`` the schema was ``{}`` and a model that follows it sent the rate as
+#: text (#1722). Order matters for the schema only; pydantic keeps the JSON
+#: type it is given, so a rate sent as text still reaches the tool as text.
+FactValue = Union[float, str, Dict[str, Any]]
+
+
+def _fact_value(key: str, value: FactValue) -> Any:
+    """``value``, a marginal rate given as text (``"0.3"``, ``"0,3"``) read
+    as the number it spells; anything else as it came, for
+    :func:`profile.validate` to judge."""
+    if key == 'marginal_rate' and isinstance(value, str):
+        try:
+            return float(value.strip().replace(',', '.'))
+        except ValueError:
+            return value
+    return value
+
 
 PROPOSE_EVENTS_DESCRIPTION = f"""\
 Propose ledger events the owner stated ("j'ai acheté 10 CW8 le 3 mars à 512 €").
@@ -1192,8 +1213,11 @@ def build_server(runtime, name: str = "suivibourse") -> MCPServer:
         return reading(_body, OwnerProfile)
 
     @mcp.tool(description=PROPOSE_PROFILE_FACT_DESCRIPTION)
-    def propose_profile_fact(key: str, value: Any) -> ProposedFact:
+    def propose_profile_fact(key: str, value: FactValue) -> ProposedFact:
         """**The only write on this server**: a ``proposal`` row, ``ready``.
+
+        ``value`` is typed so the published schema names the shapes a fact
+        takes (#1722), as ``propose_setting``'s is (#1718).
 
         No tool confirms or ignores it; only the app's
         ``/api/profile/proposals/<id>/confirm`` writes the fact.
@@ -1202,7 +1226,8 @@ def build_server(runtime, name: str = "suivibourse") -> MCPServer:
             """The write, under the writers' mutex like every other."""
             now = datetime.now(timezone.utc)
             with runtime.config_manager.writing() as opened:
-                proposal_id = profile.propose(opened, key, value, now)
+                proposal_id = profile.propose(
+                    opened, key, _fact_value(key, value), now)
             return {'proposal_id': proposal_id, 'key': key, 'status': 'ready',
                     'created_at': instants.iso(now),
                     'expires_at': instants.iso(now + profile.EXPIRY),
