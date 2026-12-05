@@ -152,12 +152,16 @@ export function joinAssistantMessages(messages: UIMessage[]): UIMessage[] {
   return joined
 }
 
-/** The text of a message, its text parts joined. */
+/**
+ * The text of a message, its text parts as paragraphs: a sentence written
+ * before a tool call is a part of its own, and joined bare it ran into the
+ * answer after the call in the announcement (#1740).
+ */
 export function textOf(message: UIMessage): string {
   return message.parts
-    .map((part) => (part.type === 'text' ? part.text : ''))
-    .join('')
-    .trim()
+    .map((part) => (part.type === 'text' ? part.text.trim() : ''))
+    .filter((text) => text !== '')
+    .join('\n\n')
 }
 
 /**
