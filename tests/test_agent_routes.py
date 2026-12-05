@@ -258,6 +258,68 @@ def test_a_scripted_turn_streams_both_tools_and_keeps_them(runtime, monkeypatch)
     assert {m['role'] for m in shown['messages'][1:]} == {'assistant'}
 
 
+async def announce_then_answer(messages, info):
+    """An English announcement before the call, then the answer (#1740)."""
+    if not returns(messages):
+        yield "I'll check your portfolio figures."
+        yield {1: DeltaToolCall('list_positions', '{}', tool_call_id='a1')}
+    else:
+        yield 'Votre TRI est de 0,56 % par an.'
+
+
+def test_a_short_text_before_a_tool_call_is_neither_streamed_nor_shown(
+        runtime, monkeypatch):
+    """#1740: the call's trace line says it; the announcement is dropped."""
+    switched_on(runtime)
+    monkeypatch.setattr(agent, 'build_model', scripted(
+        FunctionModel(stream_function=announce_then_answer)))
+
+    answer = run(runtime, post('a1', text='Quel est mon TRI ?'))
+
+    streamed = chunks(answer.text)
+    said = ''.join(c['delta'] for c in streamed if c['type'] == 'text-delta')
+    assert said == 'Votre TRI est de 0,56 % par an.'
+    starts = [c['id'] for c in streamed if c['type'] == 'text-start']
+    ends = [c['id'] for c in streamed if c['type'] == 'text-end']
+    assert starts == ends and len(starts) == 1
+    assert any(c['type'] == 'tool-input-start' for c in streamed)
+
+    # The thread keeps what the model wrote; reading it back drops it again.
+    texts = [part['content'] for message in stored(runtime, 'a1')['messages']
+             for part in message['parts'] if part['part_kind'] == 'text']
+    assert "I'll check your portfolio figures." in texts
+    shown = run(runtime, get('/api/agent/threads/a1')).json()
+    words = [part.get('text', '') for message in shown['messages']
+             for part in message['parts'] if part['type'] == 'text']
+    assert "I'll check your portfolio figures." not in words
+    assert 'Votre TRI est de 0,56 % par an.' in words
+
+
+async def explain_then_call(messages, info):
+    """A real explanation before the call: longer than an announcement."""
+    if not returns(messages):
+        yield 'Avant de simuler, je relis vos lignes : ' + 'x' * 120
+        yield {1: DeltaToolCall('list_positions', '{}', tool_call_id='e1')}
+    else:
+        yield 'Voilà.'
+
+
+def test_a_long_text_before_a_tool_call_is_kept(runtime, monkeypatch):
+    switched_on(runtime)
+    monkeypatch.setattr(agent, 'build_model', scripted(
+        FunctionModel(stream_function=explain_then_call)))
+
+    answer = run(runtime, post('e1'))
+
+    said = ''.join(c['delta'] for c in chunks(answer.text)
+                   if c['type'] == 'text-delta')
+    assert said.startswith('Avant de simuler') and said.endswith('Voilà.')
+    shown = run(runtime, get('/api/agent/threads/e1')).json()
+    words = [part.get('text', '') for message in shown['messages']
+             for part in message['parts'] if part['type'] == 'text']
+    assert any(word.startswith('Avant de simuler') for word in words)
+
+
 def test_a_scripted_turn_reads_the_benchmark_comparison(runtime, monkeypatch):
     """#1270: the agent reaches the comparison the Benchmark page draws."""
     switched_on(runtime)
@@ -281,8 +343,11 @@ def test_a_turn_writes_each_word_as_it_comes(runtime, monkeypatch):
     """The page's silence is not the server's (#1271): a delta leaves as it comes."""
     switched_on(runtime)
 
+    # Past the length an announcement is held for (#1740): what follows streams.
+    first = 'one ' * (agent_routes.ANNOUNCEMENT_MAX // 4 + 1)
+
     async def slowly(messages, info):
-        for word in ('one ', 'two ', 'three'):
+        for word in (first, 'two ', 'three'):
             yield word
             await asyncio.sleep(0.2)
 
@@ -295,7 +360,7 @@ def test_a_turn_writes_each_word_as_it_comes(runtime, monkeypatch):
               if message['type'] == 'http.response.body'
               for chunk in chunks(message['body'].decode())
               if chunk['type'] == 'text-delta']
-    assert [chunk['delta'] for _, chunk in deltas] == ['one ', 'two ', 'three']
+    assert [chunk['delta'] for _, chunk in deltas] == [first, 'two ', 'three']
     assert deltas[-1][0] - deltas[0][0] > 0.3
 
 
@@ -827,10 +892,14 @@ def shown_parts(runtime, thread_id='k1'):
             for part in message['parts'] if part['type'] != 'step-start']
 
 
+#: The start of an answer, past the length an announcement is held for (#1740).
+PARTIAL = 'Selling four ' + 'of them ' * (agent_routes.ANNOUNCEMENT_MAX // 8)
+
+
 async def a_tool_then_a_word_then_a_wait(messages, info):
     """``list_positions``, then the start of an answer, then a long wait."""
     if returns(messages):
-        yield 'Selling four '
+        yield PARTIAL
         await asyncio.sleep(30)
         yield 'would net the figure.'
     else:
@@ -847,13 +916,13 @@ def test_a_stop_mid_text_keeps_the_question_the_tool_and_the_partial_answer(
 
     thread = stored(runtime, 'k1')
     assert kinds(thread) == ['user-prompt', 'tool-call', 'tool-return', 'text']
-    assert thread['messages'][-1]['parts'][0]['content'] == 'Selling four '
+    assert thread['messages'][-1]['parts'][0]['content'] == PARTIAL
     assert thread['failed'] is False
     answer = shown(runtime)
     assert answer['failed'] is False
     parts = shown_parts(runtime)
     assert [p['type'] for p in parts] == ['tool-list_positions', 'text']
-    assert parts[-1]['text'] == 'Selling four '
+    assert parts[-1]['text'] == PARTIAL
 
 
 def test_a_stop_while_a_tool_runs_closes_the_call_as_interrupted(

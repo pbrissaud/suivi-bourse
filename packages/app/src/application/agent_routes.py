@@ -13,7 +13,7 @@ store reads in worker threads of its own.
 import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Optional
 from uuid import uuid4
@@ -50,7 +50,10 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.ui.vercel_ai import VercelAIAdapter, VercelAIEventStream
-from pydantic_ai.ui.vercel_ai.response_types import ErrorChunk
+from pydantic_ai.ui.vercel_ai.response_types import (
+    ErrorChunk, TextDeltaChunk, TextEndChunk, TextStartChunk,
+    ToolInputStartChunk,
+)
 
 logger = getLogger("agent")
 
@@ -105,6 +108,61 @@ def turn_refusal(error: ModelAPIError) -> str:
 #: Pydantic AI's words when a tool's calls are refused past its retry budget;
 #: it raises no narrower type than :class:`UnexpectedModelBehavior` for it.
 _OUT_OF_RETRIES = re.compile(r"Tool '[^']+' exceeded max retries count of")
+
+
+#: The longest text that is an announcement when a tool call follows it
+#: (#1740): « I'll check your portfolio figures. ». A text this short is held
+#: until it ends; longer, it streams as it comes.
+ANNOUNCEMENT_MAX = 120
+
+
+async def unannounced(chunks):
+    """``chunks`` without the short text a response writes before a tool call.
+
+    Some models announce a call (« I'll look up your portfolio figures. »),
+    in English whatever the prompt says (#1740). The owner reads the call's
+    trace line, so the sentence says nothing: a text block is held while it
+    stays under :data:`ANNOUNCEMENT_MAX`, dropped when a tool call starts
+    right after it, and sent whole otherwise. The stored thread keeps it, as
+    the model wrote it; :func:`shown_messages` drops it again on reading.
+    """
+    held, size, ended = None, 0, False
+    async for chunk in chunks:
+        if held is not None:
+            if not ended and isinstance(chunk, (TextDeltaChunk, TextEndChunk)):
+                held.append(chunk)
+                if isinstance(chunk, TextEndChunk):
+                    ended = True
+                else:
+                    size += len(chunk.delta)
+                if size > ANNOUNCEMENT_MAX:
+                    for kept in held:
+                        yield kept
+                    held = None
+                continue
+            if not (ended and isinstance(chunk, ToolInputStartChunk)):
+                for kept in held:
+                    yield kept
+            held = None
+        if isinstance(chunk, TextStartChunk):
+            held, size, ended = [chunk], 0, False
+            continue
+        yield chunk
+    for kept in held or ():
+        yield kept
+
+
+def shown_messages(messages: list) -> list:
+    """``messages`` without a short text right before a tool call, as
+    :func:`unannounced` streamed them (#1740)."""
+    def kept(parts):
+        return [part for part, after in zip(parts, [*parts[1:], None])
+                if not (isinstance(part, TextPart)
+                        and isinstance(after, ToolCallPart)
+                        and len(part.content) <= ANNOUNCEMENT_MAX)]
+    return [replace(message, parts=kept(message.parts))
+            if isinstance(message, ModelResponse) else message
+            for message in messages]
 
 
 def _out_of_retries(error: Exception) -> bool:
@@ -379,10 +437,10 @@ def build_app(runtime, mcp, release_checker=None) -> Starlette:
             try:
                 with capture_run_messages() as captured:
                     try:
-                        async for chunk in adapter.run_stream(
+                        async for chunk in unannounced(adapter.run_stream(
                                 message_history=history,
                                 usage_limits=agent.turn_limits(),
-                                on_complete=on_complete):
+                                on_complete=on_complete)):
                             failed = failed or (
                                 not kept and isinstance(chunk, ErrorChunk))
                             yield chunk
@@ -440,7 +498,8 @@ def build_app(runtime, mcp, release_checker=None) -> Starlette:
             if stored is None:
                 return None
             messages = VercelAIAdapter.dump_messages(
-                agent_threads.messages(stored), sdk_version=AI_SDK_VERSION)
+                shown_messages(agent_threads.messages(stored)),
+                sdk_version=AI_SDK_VERSION)
             return {'id': thread_id, 'title': stored.get('title'),
                     'failed': bool(stored.get('failed')),
                     'provider_id': stored.get('provider_id'),
