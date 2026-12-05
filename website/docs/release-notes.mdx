@@ -13,6 +13,62 @@ The version 4 history is not merged in here. It stays with the
 [version 4 documentation](/docs/v4/changelog), where the releases it announces
 can still be run.
 
+## 5.4 — A better-informed agent, OpenTelemetry
+
+A release centred on the agent, on top of 5.3. Same mounts: pull the image and
+restart the container. Read **Before you upgrade** first if you still keep
+version 4 files.
+
+### An agent that knows more, and can look things up
+
+- **Web search.** Give the address of your own SearXNG in **Settings** and the
+  agent can search the web. It is off until you do:
+  [Web search](./set-up-the-agent#web-search).
+- **Logs and System page.** It can read the System page and the app's recent
+  logs, with secrets masked, so it can tell you why a job is failing.
+- **Settings.** It can propose a log level change or other settings. As with
+  events, nothing changes until you confirm.
+- **Bug reports.** Ask it to draft one. It gives you a prefilled GitHub link
+  and sends nothing itself; you review the text and file it. Anything that
+  looks private is refused.
+- **A Memory page.** Everything it remembers about you now sits on one page,
+  where you can edit or forget each fact, and see the facts it proposes and
+  that wait for your answer. A free **About me** text of up to 1,000 characters
+  is sent with every question: [Your investor profile](./agent#profile).
+
+### Clearer errors
+
+When a turn fails, the agent now says why: conversation too long, request timed
+out, provider overloaded, or the turn hit its limit (20 model requests or one
+million tokens). A rate limit says how long to wait. A tool the agent was
+refused is shown as refused, not as a failed call.
+
+### OpenTelemetry
+
+SuiviBourse can send traces, metrics and logs to an OpenTelemetry collector,
+browser included. It is off until you set an endpoint. Prompts and answers stay
+out unless you ask for them: [OpenTelemetry](./configuration#opentelemetry).
+
+### Fixes
+
+- **Agent proposals.** A marginal tax rate is proposed as a number and a fund
+  list as a list, so they apply when you confirm.
+- **A cleared About-me text is really gone.** The agent no longer repeats it
+  from earlier turns of the same thread.
+- **OpenAI.** The agent talks to OpenAI through its current API.
+- **Web searches** are no longer refused as if they were private.
+- **The Memory page** names each fact.
+- **An unknown ticker is reported.** A line whose symbol the market does not
+  know used to read "complete" with an empty history. It now shows as a failure
+  on the System page and asks you to check the ticker.
+
+### Before you upgrade
+
+**5.4 no longer reads version 4 files** (`config.yaml` and `settings.yaml`).
+They are ignored without a warning, and uploading one is refused like any
+other file that is not a `.csv` or `.xlsx`. If you still have them, migrate
+with the `5.3` image first: [Coming from v4](./coming-from-v4).
+
 ## 5.3 — An analyst agent, an access code, a new look
 
 A large feature release on top of 5.2. Same mounts: pull the image and restart the
