@@ -92,6 +92,14 @@ def test_the_prompt_holds_the_two_rules():
     assert 'comes from a tool result' in agent.SYSTEM_PROMPT
 
 
+def test_the_language_rule_covers_a_sentence_before_a_tool_call():
+    """#1740: the model wrote « I'll check your portfolio figures. » before
+    its first call, then answered in French."""
+    assert 'every word the owner reads in the language' in agent.SYSTEM_PROMPT
+    assert 'a sentence before a tool call is read too' in agent.SYSTEM_PROMPT
+    assert 'you never announce a tool call' in agent.SYSTEM_PROMPT
+
+
 def test_the_prompt_names_an_account_by_its_label_and_quotes_no_field():
     assert 'by its `label`, or by its `id` when it has none' in agent.SYSTEM_PROMPT
     assert "never quote a tool's field names" in agent.SYSTEM_PROMPT
@@ -335,11 +343,14 @@ def test_an_openai_turn_carries_the_about_text_too(tmp_path):
 
 def test_the_prompt_changed_by_one_clause_only():
     """The prompt is the cached prefix of every thread: #1620 touches the
-    language rule, which yields to the owner's text, and not a byte more."""
+    language rule, which yields to the owner's text, and #1740 stretches it to
+    a sentence before a tool call, and not a byte more."""
     import hashlib
     before = agent.SYSTEM_PROMPT.replace(
-        "the user's last message, unless the owner's About-me text asks for "
-        "another. ", "the user's last message. ")
+        "Write every word the owner reads in the language of the user's last "
+        "message, unless the owner's About-me text asks for another; a "
+        "sentence before a tool call is read too, and you never announce a "
+        "tool call. ", "Answer in the language of the user's last message. ")
 
     assert before != agent.SYSTEM_PROMPT
     assert hashlib.sha256(before.encode()).hexdigest() == (

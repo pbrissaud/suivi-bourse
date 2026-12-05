@@ -5,6 +5,7 @@ import {
   bugReportOf,
   exampleQuestions,
   isRefusal,
+  textOf,
   toolSentence,
   turnRefusal,
 } from '@/features/agent/lib/agentChat'
@@ -139,6 +140,27 @@ describe('the bug report a call drafted', () => {
     ['a null output', { output: null }],
   ])('is none for %s', (_name, over) => {
     expect(bugReportOf(part(over))).toBeNull()
+  })
+})
+
+describe('the text of an answer', () => {
+  it('keeps a sentence before a tool call apart from the answer after it', () => {
+    const message = {
+      id: 'a1',
+      role: 'assistant',
+      parts: [
+        { type: 'text', text: 'Je regarde vos chiffres.' },
+        {
+          type: 'tool-get_portfolio',
+          toolCallId: 'c1',
+          state: 'output-available',
+          input: {},
+          output: {},
+        },
+        { type: 'text', text: ' Votre TRI est de 0,56 % par an. ' },
+      ],
+    } as UIMessage
+    expect(textOf(message)).toBe('Je regarde vos chiffres.\n\nVotre TRI est de 0,56 % par an.')
   })
 })
 
