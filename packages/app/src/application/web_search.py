@@ -18,6 +18,7 @@ from typing import List, Optional, Tuple, TypedDict
 import anyio
 
 from application import agent
+from application import agent_diagnostics
 from application.bounded_get import bounded_get
 
 WEB_SEARCH_DESCRIPTION = """\
@@ -172,9 +173,10 @@ def build_toolset(search_url: str, model):
 
         why = refusal(query)
         if why:
-            raise ToolFailed(
-                f'this search would send portfolio figures, so nothing '
-                f'was sent: {why}.')
+            # A refusal by design, drawn as refused, not as a failed call (#1741).
+            raise ToolFailed(agent_diagnostics.refusal(
+                'search', f'it would send portfolio figures, so nothing was '
+                f'sent: {why}.'))
         try:
             answered = await anyio.to_thread.run_sync(
                 agent.ask_search, search_url, query, fetch)

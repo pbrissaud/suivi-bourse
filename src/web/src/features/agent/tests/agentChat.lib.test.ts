@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   bugReportOf,
   exampleQuestions,
+  isRefusal,
   textOf,
   toolSentence,
   turnRefusal,
@@ -160,5 +161,22 @@ describe('the text of an answer', () => {
       ],
     } as UIMessage
     expect(textOf(message)).toBe('Je regarde vos chiffres.\n\nVotre TRI est de 0,56 % par an.')
+  })
+})
+
+describe('a web search the guard refused (#1741)', () => {
+  it('reads the figures guard as a refusal, not as a failed call', () => {
+    expect(
+      isRefusal(
+        'this search is refused: it would send portfolio figures, so nothing was sent: ' +
+          'it carries a number of more than 4 digits.',
+      ),
+    ).toBe(true)
+  })
+
+  it('keeps a search engine that did not answer as a failure', () => {
+    expect(
+      isRefusal('the web search failed: the search address did not answer: connection refused'),
+    ).toBe(false)
   })
 })
