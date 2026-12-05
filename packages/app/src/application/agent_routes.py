@@ -155,11 +155,16 @@ async def unannounced(chunks):
 def shown_messages(messages: list) -> list:
     """``messages`` without a short text right before a tool call, as
     :func:`unannounced` streamed them (#1740)."""
+    def announces(part, after):
+        if not isinstance(part, TextPart):
+            return False
+        if not isinstance(after, ToolCallPart):
+            return False
+        return len(part.content) <= ANNOUNCEMENT_MAX
+
     def kept(parts):
         return [part for part, after in zip(parts, [*parts[1:], None])
-                if not (isinstance(part, TextPart)
-                        and isinstance(after, ToolCallPart)
-                        and len(part.content) <= ANNOUNCEMENT_MAX)]
+                if not announces(part, after)]
     return [replace(message, parts=kept(message.parts))
             if isinstance(message, ModelResponse) else message
             for message in messages]
