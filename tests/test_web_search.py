@@ -213,9 +213,9 @@ def test_a_refused_query_asks_no_one(tmp_path, monkeypatch):
 
     assert asked == [] and models.snippets == []
     assert part.outcome == 'failed'
-    assert part.content == ('this search would send portfolio figures, so '
-                            'nothing was sent: it carries a number of '
-                            'more than 4 digits.')
+    assert part.content == ('this search is refused: it would send portfolio '
+                            'figures, so nothing was sent: it carries a '
+                            'number of more than 4 digits.')
 
 
 @pytest.mark.parametrize('failure, said', [

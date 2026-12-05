@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   bugReportOf,
   exampleQuestions,
+  isRefusal,
   toolSentence,
   turnRefusal,
 } from '@/features/agent/lib/agentChat'
@@ -138,5 +139,22 @@ describe('the bug report a call drafted', () => {
     ['a null output', { output: null }],
   ])('is none for %s', (_name, over) => {
     expect(bugReportOf(part(over))).toBeNull()
+  })
+})
+
+describe('a web search the guard refused (#1741)', () => {
+  it('reads the figures guard as a refusal, not as a failed call', () => {
+    expect(
+      isRefusal(
+        'this search is refused: it would send portfolio figures, so nothing was sent: ' +
+          'it carries a number of more than 4 digits.',
+      ),
+    ).toBe(true)
+  })
+
+  it('keeps a search engine that did not answer as a failure', () => {
+    expect(
+      isRefusal('the web search failed: the search address did not answer: connection refused'),
+    ).toBe(false)
   })
 })
