@@ -1,17 +1,18 @@
 /**
- * The file chosen on the empty ledger, carried to the import page.
+ * The statements chosen on the empty ledger, carried to the import page.
  *
- * A `File` does not travel in a URL, and the page it goes to reads it once: a
- * module slot, emptied by the first reader, is the whole mechanism.
+ * A `File` does not travel in a URL, and the page it goes to reads them once: a
+ * module slot, emptied by the first reader, is the whole mechanism. One file is
+ * a batch of one.
  */
-let held: File | null = null
+let held: readonly File[] = []
 
-export function handOver(file: File): void {
-  held = file
+export function handOver(files: readonly File[]): void {
+  held = files
 }
 
-export function takeHandover(): File | null {
-  const file = held
-  held = null
-  return file
+export function takeHandover(): readonly File[] {
+  const files = held
+  held = []
+  return files
 }

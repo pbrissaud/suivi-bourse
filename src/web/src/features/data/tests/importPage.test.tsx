@@ -8,7 +8,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ImportPreview, ImportPreviewRow } from '@/features/data/lib/api'
 import { handOver as handOverFile } from '@/features/data/lib/handoff'
@@ -20,6 +20,7 @@ import { server } from '@/test/server'
 
 function aRow(overrides: Partial<ImportPreviewRow> = {}): ImportPreviewRow {
   return {
+    file: 0,
     row: 1,
     status: 'new',
     reason: null,
@@ -38,12 +39,22 @@ function aRow(overrides: Partial<ImportPreviewRow> = {}): ImportPreviewRow {
     account: 'alpha',
     matched_event_id: null,
     matched_on: null,
+    duplicate_of: null,
     ...overrides,
   }
 }
 
 function aPreview(rows: ImportPreviewRow[], overrides: Partial<ImportPreview> = {}): ImportPreview {
-  const count = (status: string) => rows.filter((row) => row.status === status).length
+  const counts = (of: ImportPreviewRow[]) => {
+    const count = (status: string) => of.filter((row) => row.status === status).length
+    return {
+      new: count('new'),
+      duplicate: count('duplicate'),
+      unknown_security: count('unknown_security'),
+      unreadable: count('unreadable'),
+    }
+  }
+  const names = overrides.files?.map((file) => file.filename) ?? ['releve.csv']
   return {
     token: 'tok-1',
     filename: 'releve.csv',
@@ -53,12 +64,20 @@ function aPreview(rows: ImportPreviewRow[], overrides: Partial<ImportPreview> = 
     base_currency: 'EUR',
     foreign_lines: [],
     unverified: [],
-    counts: {
-      new: count('new'),
-      duplicate: count('duplicate'),
-      unknown_security: count('unknown_security'),
-      unreadable: count('unreadable'),
-    },
+    counts: counts(rows),
+    files: names.map((filename, file) => {
+      const mine = rows.filter((row) => row.file === file)
+      return {
+        file,
+        filename,
+        rows: mine.length,
+        period: mine.length === 0 ? null : { from: '2026-10-01', to: '2026-11-06' },
+        accounts: ['alpha'],
+        counts: counts(mine),
+      }
+    }),
+    accounts: [],
+    blocking: [],
     rows,
     ...overrides,
   }
@@ -110,27 +129,82 @@ function fieldOf(body: string, name: string): string | null {
   return body.match(new RegExp(`name="${name}"\\r?\\n\\r?\\n([^\\r\\n]*)`))?.[1] ?? null
 }
 
-/** The preview route answers `answer`, and records the bodies it was sent. */
+/**
+ * The preview route answers `answer`, and records the bodies it was sent and,
+ * per request, the names of the files appended to it. The body cannot say them:
+ * jsdom's `File` reaches undici as a nameless `blob`, empty on some Node versions.
+ */
 function previewing(answer: ImportPreview | Response = aPreview(ROWS)) {
   const sent: string[] = []
+  const files: string[][] = []
+  const append = vi.spyOn(FormData.prototype, 'append')
+  let seen = append.mock.calls.length
   server.use(
     http.post(ROUTES.eventsImportPreview, async ({ request }) => {
       sent.push(await request.text())
+      const calls = append.mock.calls.slice(seen)
+      seen = append.mock.calls.length
+      files.push(calls.filter(([name]) => name === 'file').map((call) => String(call[2])))
       return answer instanceof Response ? answer : HttpResponse.json(answer)
     }),
   )
-  return sent
+  return Object.assign(sent, { files })
 }
 
-async function handOver(user: ReturnType<typeof renderApp>['user']) {
-  const file = new File(['date,event_type\n'], 'releve.csv', { type: 'text/csv' })
-  await user.upload(await screen.findByLabelText('Choisir un fichier'), file)
+function aFile(name = 'releve.csv'): File {
+  return new File(['date,event_type\n'], name, { type: 'text/csv' })
 }
+
+async function handOver(user: ReturnType<typeof renderApp>['user'], ...names: string[]) {
+  const files = (names.length === 0 ? ['releve.csv'] : names).map(aFile)
+  await user.upload(await screen.findByLabelText('Choisir des fichiers'), files)
+}
+
+/** Two statements, the second repeating a line of the first and naming a stranger. */
+const TWO = aPreview(
+  [
+    aRow(),
+    aRow({ row: 2, date: '2026-10-01' }),
+    aRow({ file: 1, row: 1, date: '2026-11-20', quantity: 1 }),
+    aRow({
+      file: 1,
+      row: 2,
+      status: 'duplicate',
+      date: '2026-10-01',
+      duplicate_of: { file: 0, row: 2 },
+    }),
+    aRow({ file: 1, row: 3, status: 'unknown_security', symbol: null, name: null }),
+  ],
+  {
+    files: [
+      {
+        file: 0,
+        filename: 'a.csv',
+        rows: 2,
+        period: null,
+        accounts: [],
+        counts: { new: 2, duplicate: 0, unknown_security: 0, unreadable: 0 },
+      },
+      {
+        file: 1,
+        filename: 'b.csv',
+        rows: 3,
+        period: null,
+        accounts: [],
+        counts: { new: 1, duplicate: 1, unknown_security: 1, unreadable: 0 },
+      },
+    ],
+  },
+)
 
 describe('the import page', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('reads at once a file chosen on the empty ledger', async () => {
     const sent = previewing()
-    handOverFile(new File(['date,event_type\n'], 'releve.csv', { type: 'text/csv' }))
+    handOverFile([aFile()])
     renderApp({ url: '/ledger/import' })
 
     expect(await screen.findByRole('table', { name: 'Aperçu de l’import' })).toBeInTheDocument()
@@ -151,7 +225,7 @@ describe('the import page', () => {
     const sent = previewing()
     renderApp({ url: '/ledger/import' })
 
-    expect(await screen.findByLabelText('Choisir un fichier')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Choisir des fichiers')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Importer dans : Alpha/ })).toBeInTheDocument()
     expect(sent).toHaveLength(0)
   })
@@ -237,7 +311,7 @@ describe('the import page', () => {
     await waitFor(() =>
       expect(committed).toEqual({
         token: 'tok-1',
-        associate: [{ row: 4, security: 'CW8.PA' }],
+        associate: [{ file: 0, row: 4, security: 'CW8.PA' }],
         // The unreadable line stays out, as the page says; the stranger is associated.
         skip: ['unreadable'],
       }),
@@ -273,7 +347,7 @@ describe('the import page', () => {
     )
   })
 
-  it('says a refusal of the file in the server’s terms, and offers another file', async () => {
+  it('says a refusal of the file in the server’s terms, and offers to remove it', async () => {
     previewing(
       new Response(
         JSON.stringify({
@@ -291,7 +365,8 @@ describe('the import page', () => {
     await handOver(user)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/a refusé releve\.csv/)
-    expect(screen.getByRole('button', { name: 'Autre fichier' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retirer releve.csv' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ajouter un relevé' })).toBeInTheDocument()
   })
 
   it('says a file with no line plainly, and writes nothing', async () => {
@@ -327,11 +402,11 @@ describe('the import page', () => {
     expect(alert).not.toHaveTextContent(/header/)
   })
 
-  it('says « Choisir un fichier » once', async () => {
+  it('says « Choisir des fichiers » once', async () => {
     renderApp({ url: '/ledger/import' })
 
-    await screen.findByLabelText('Choisir un fichier')
-    expect(screen.getAllByText('Choisir un fichier')).toHaveLength(1)
+    await screen.findByLabelText('Choisir des fichiers')
+    expect(screen.getAllByText('Choisir des fichiers')).toHaveLength(1)
   })
 
   it('preselects no account for a file that names them, and asks for one only if lines name none', async () => {
@@ -406,6 +481,160 @@ describe('the import page', () => {
       expect(screen.queryByRole('table')).not.toBeInTheDocument()
       expect(within(list).getByText('Nouveau')).toBeVisible()
       expect(within(list).getByText(/« hier » n’est pas une date/)).toBeVisible()
+    } finally {
+      setViewportWidth(1024)
+    }
+  })
+
+  it('previews two files in one request, naming the file of every line', async () => {
+    const sent = previewing(TWO)
+    const { user } = renderApp({ url: '/ledger/import' })
+
+    await handOver(user, 'a.csv', 'b.csv')
+
+    const table = await screen.findByRole('table', { name: 'Aperçu de l’import' })
+    expect(sent).toHaveLength(1)
+    expect(sent.files[0]).toEqual(['a.csv', 'b.csv'])
+    expect(fieldOf(sent[0], 'account_id')).toBe('alpha')
+    expect(within(table).getByRole('columnheader', { name: 'Fichier' })).toBeInTheDocument()
+    expect(within(table).getAllByRole('cell', { name: 'a.csv' })).toHaveLength(2)
+    expect(within(table).getAllByRole('cell', { name: 'b.csv' })).toHaveLength(3)
+    const files = screen.getByRole('list', { name: 'Relevés lus' })
+    expect(within(files).getByText('a.csv')).toBeInTheDocument()
+    expect(within(files).getByText(/3 lignes/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Importer 3 événements' })).toBeEnabled()
+  })
+
+  it('keeps one file without a file column', async () => {
+    previewing()
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    const table = await screen.findByRole('table', { name: 'Aperçu de l’import' })
+    expect(within(table).queryByRole('columnheader', { name: 'Fichier' })).not.toBeInTheDocument()
+  })
+
+  it('says a line repeated from an earlier file of the batch, naming its first copy', async () => {
+    previewing(TWO)
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user, 'a.csv', 'b.csv')
+
+    const table = await screen.findByRole('table', { name: 'Aperçu de l’import' })
+    expect(within(table).getByText('Déjà dans a.csv, ligne 2')).toBeInTheDocument()
+  })
+
+  it('previews the files left again when one is removed', async () => {
+    const sent = previewing(TWO)
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user, 'a.csv', 'b.csv')
+    await screen.findByRole('table', { name: 'Aperçu de l’import' })
+
+    await user.click(screen.getByRole('button', { name: 'Retirer b.csv' }))
+
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent.files[1]).toEqual(['a.csv'])
+  })
+
+  it('previews every file again when one is added', async () => {
+    const sent = previewing()
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user, 'a.csv')
+    await screen.findByRole('table', { name: 'Aperçu de l’import' })
+
+    await user.upload(screen.getByLabelText('Ajouter un relevé'), aFile('b.csv'))
+
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent.files[1]).toEqual(['a.csv', 'b.csv'])
+  })
+
+  it('goes back to the drop zone when the last file is removed', async () => {
+    previewing()
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+    await screen.findByRole('table', { name: 'Aperçu de l’import' })
+
+    await user.click(screen.getByRole('button', { name: 'Retirer releve.csv' }))
+
+    expect(await screen.findByLabelText('Choisir des fichiers')).toBeInTheDocument()
+  })
+
+  it('associates a stranger of the second file by its file and row', async () => {
+    previewing(TWO)
+    let committed: unknown
+    server.use(
+      http.post(ROUTES.eventsImportCommit, async ({ request }) => {
+        committed = await request.json()
+        return HttpResponse.json(
+          { imported: 4, duplicate: 1, unknown_security: 0, unreadable: 0, accounts_created: [] },
+          { status: 201 },
+        )
+      }),
+    )
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user, 'a.csv', 'b.csv')
+    await screen.findByRole('table', { name: 'Aperçu de l’import' })
+
+    await user.click(screen.getByRole('button', { name: 'Associer' }))
+    await user.type(screen.getByRole('combobox', { name: 'Ticker de la ligne 3' }), 'IWDA.AS')
+    await user.tab()
+    await user.click(await screen.findByRole('button', { name: 'Importer 4 événements' }))
+
+    await waitFor(() =>
+      expect(committed).toEqual({
+        token: 'tok-1',
+        associate: [{ file: 1, row: 3, security: 'IWDA.AS' }],
+      }),
+    )
+  })
+
+  it('says what would refuse the write, and holds the button back', async () => {
+    previewing(
+      aPreview([aRow({ event_type: 'SELL', quantity: 2 })], {
+        blocking: [
+          {
+            detail: 'cannot sell 2 CW8.PA on 2026-10-05: alpha holds 1',
+            account: 'alpha',
+            symbol: 'CW8.PA',
+            day: '2026-10-05',
+            wanted: 2,
+            owned: 1,
+          },
+          {
+            detail: 'Line 1 of releve.csv: fee cannot be negative',
+            account: 'alpha',
+            file: 0,
+            row: 1,
+            field: 'fee',
+          },
+        ],
+      }),
+    )
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    await screen.findByRole('table', { name: 'Aperçu de l’import' })
+    const said = screen.getByRole('alert')
+    expect(said).toHaveClass('text-destructive')
+    expect(
+      within(said).getByText(
+        'Vente de 2 CW8.PA le 5 oct. 2026 alors que le compte n’en détient que 1. Corrigez le relevé, puis déposez-le à nouveau.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(said).getByText(/Ligne 1 de releve\.csv : la valeur de frais/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Importer 1 événement' })).toBeDisabled()
+  })
+
+  it('names the file of each line on a phone when there are several', async () => {
+    setViewportWidth(390)
+    try {
+      previewing(TWO)
+      const { user } = renderApp({ url: '/ledger/import' })
+      await handOver(user, 'a.csv', 'b.csv')
+
+      const list = await screen.findByRole('list', { name: 'Aperçu de l’import' })
+      expect(within(list).getAllByText(/^b\.csv · Ligne/)).toHaveLength(3)
     } finally {
       setViewportWidth(1024)
     }
