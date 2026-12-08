@@ -30,6 +30,7 @@ from application import runtime_state
 from application import settings
 from application.events.schemas import Event, EventType
 from test_mcp_server import build_runtime
+from evals import eval_scenarios as scenarios
 
 NOW = datetime(2026, 11, 21, 9, 0, tzinfo=timezone.utc)
 FUND = 'CW8.PA'
@@ -531,3 +532,133 @@ def test_what_the_calculator_does_not_take_is_refused_not_failed(
     answer = _calculated(tmp_path, args)
 
     assert said in answer.model_response_str()
+
+
+# --- get_figure_inputs (#1743) ------------------------------------------------
+
+MONDAY, FRIDAY = scenarios.MONDAY, scenarios.FRIDAY
+
+
+def _recomputed(inputs):
+    """The rate the agent gets from ``calculate`` over the served inputs."""
+    from application import agent_calculator
+    flows = [(flow['day'], flow['amount']) for flow in inputs['flows']]
+    flows.append((inputs['terminal']['day'], inputs['terminal']['value']))
+    rate, why = agent_calculator.xirr(flows)
+    assert rate is not None, why
+    return rate * 100
+
+
+@pytest.mark.parametrize('account, ids', [
+    (None, {'cto', 'pea'}), ('Mon PEA', {'pea'}), ('cto', {'cto'})])
+def test_the_rate_recomputed_from_the_inputs_matches_the_app_s(
+        tmp_path, account, ids):
+    from application import figure_inputs
+    runtime, opened = scenarios.priced_ledger(tmp_path)
+
+    inputs = figure_inputs.read(opened.reader(), account, MONDAY)
+
+    agent_diagnostics._INPUTS_SHAPE.validate_python(inputs)
+    assert {flow['account'] for flow in inputs['flows']} == ids
+    assert {line['account'] for line in inputs['terminal']['lines']} == ids
+    assert inputs['stated']['day'] == MONDAY
+    assert inputs['stated']['percent'] is not None
+    assert abs(_recomputed(inputs) - inputs['stated']['percent']) < \
+        inputs['tolerance']
+
+
+def test_the_flows_are_investor_signed_and_a_grant_counts_at_its_declared_value(
+        tmp_path):
+    from application import figure_inputs
+    runtime, opened = scenarios.priced_ledger(tmp_path)
+
+    inputs = figure_inputs.read(opened.reader(), 'cto', MONDAY)
+
+    assert [(flow['day'], flow['amount'], flow['kind'])
+            for flow in inputs['flows']] == [
+        (date(2025, 1, 6), -10000.0, 'deposit'),
+        (date(2025, 6, 2), -300.0, 'grant'),
+        (date(2026, 3, 2), 1000.0, 'withdrawal')]
+
+
+def test_the_terminal_value_is_its_lines_and_cash_at_the_stored_closes(
+        tmp_path):
+    from application import figure_inputs
+    runtime, opened = scenarios.priced_ledger(tmp_path)
+
+    terminal = figure_inputs.read(opened.reader(), 'cto', MONDAY)['terminal']
+
+    aapl, cw8 = terminal['lines']
+    assert aapl == {'account': 'cto', 'symbol': 'AAPL', 'quantity': 2.0,
+                    'close_day': FRIDAY, 'price_native': 210.0,
+                    'currency': 'USD', 'fx_rate': 0.9,
+                    'price_converted': pytest.approx(189.0)}
+    assert cw8['close_day'] == FRIDAY and cw8['price_converted'] == 575.0
+    # 10 000 paid in less its fee, 5 002 spent, 1 000 taken out.
+    assert terminal['cash_balance'] == pytest.approx(3997.0)
+    assert terminal['value'] == pytest.approx(3997.0 + 2 * 189.0 + 10 * 575.0)
+    (stored,), = list(opened.query(
+        "SELECT total_value FROM account_metrics "
+        "WHERE account = 'cto' AND day = ?", [MONDAY]))
+    assert terminal['value'] == pytest.approx(stored)
+
+
+def test_after_a_weekend_the_terminal_day_is_the_friday_s_close(
+        tmp_path):
+    """The stated figure is Monday's; the prices it rests on are Friday's,
+    and so is the day the terminal value is dated at (as `_xirr_cashflows`)."""
+    from application import figure_inputs
+    runtime, opened = scenarios.priced_ledger(tmp_path)
+
+    inputs = figure_inputs.read(opened.reader(), None, MONDAY)
+
+    assert inputs['stated']['day'] == MONDAY
+    assert inputs['terminal']['day'] == FRIDAY
+
+
+def _inputs_call(runtime, args):
+    """What the agent reads back from one ``get_figure_inputs`` call."""
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+    from pydantic_ai.messages import RetryPromptPart, ToolReturnPart
+    from pydantic_ai.models.function import FunctionModel
+
+    def respond(messages, info):
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart('get_figure_inputs', args)])
+        return ModelResponse(parts=[TextPart('done')])
+    assistant = agent.build_agent(
+        FunctionModel(respond), mcp_server.build_server(runtime),
+        agent_diagnostics.build_toolset(runtime), thinking='low')
+    result = asyncio.run(assistant.run('Is my return right?'))
+    answer, = [part for message in result.all_messages()
+               for part in message.parts
+               if isinstance(part, (ToolReturnPart, RetryPromptPart))]
+    return answer
+
+
+def test_the_agent_reads_the_inputs_in_their_published_shape(
+        tmp_path):
+    runtime, _ = scenarios.priced_ledger(tmp_path)
+
+    answer = _inputs_call(runtime, {'account': 'Mon PEA'})
+
+    assert answer.content['account'] == 'pea'
+    assert [flow['amount'] for flow in answer.content['flows']] == [-5000.0]
+
+
+def test_an_unknown_account_is_answered_with_the_accounts_names(
+        tmp_path):
+    runtime, _ = scenarios.priced_ledger(tmp_path)
+
+    said = _inputs_call(runtime, {'account': 'livret'}).model_response_str()
+
+    assert "no account is called 'livret'" in said
+    assert 'Mon PEA' in said and 'cto' in said
+
+
+def test_a_store_that_cannot_answer_says_so_in_words(tmp_path):
+    runtime, _ = build_runtime(tmp_path, break_store=True)
+
+    said = _inputs_call(runtime, {}).model_response_str()
+
+    assert 'the inputs of the money-weighted return are unknown here' in said

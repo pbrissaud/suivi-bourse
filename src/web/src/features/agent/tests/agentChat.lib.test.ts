@@ -90,6 +90,7 @@ describe('the sentence a tool call is shown as', () => {
     expect(toolSentence('web_search')).toEqual({ key: 'agent.tool.web_search' })
     expect(toolSentence('draft_bug_report')).toEqual({ key: 'agent.tool.draft_bug_report' })
     expect(toolSentence('calculate')).toEqual({ key: 'agent.tool.calculate' })
+    expect(toolSentence('get_figure_inputs')).toEqual({ key: 'agent.tool.get_figure_inputs' })
     expect(toolSentence('unheard_of')).toEqual({
       key: 'agent.tool.other',
       values: { name: 'unheard_of' },
