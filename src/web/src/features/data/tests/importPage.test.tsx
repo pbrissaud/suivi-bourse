@@ -8,7 +8,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ImportPreview, ImportPreviewRow } from '@/features/data/lib/api'
 import { handOver as handOverFile } from '@/features/data/lib/handoff'
@@ -129,26 +129,30 @@ function fieldOf(body: string, name: string): string | null {
   return body.match(new RegExp(`name="${name}"\\r?\\n\\r?\\n([^\\r\\n]*)`))?.[1] ?? null
 }
 
-/** The preview route answers `answer`, and records the bodies it was sent. */
+/**
+ * The preview route answers `answer`, and records the bodies it was sent and,
+ * per request, the names of the files appended to it. The body cannot say them:
+ * jsdom's `File` reaches undici as a nameless `blob`, empty on some Node versions.
+ */
 function previewing(answer: ImportPreview | Response = aPreview(ROWS)) {
   const sent: string[] = []
+  const files: string[][] = []
+  const append = vi.spyOn(FormData.prototype, 'append')
+  let seen = append.mock.calls.length
   server.use(
     http.post(ROUTES.eventsImportPreview, async ({ request }) => {
       sent.push(await request.text())
+      const calls = append.mock.calls.slice(seen)
+      seen = append.mock.calls.length
+      files.push(calls.filter(([name]) => name === 'file').map((call) => String(call[2])))
       return answer instanceof Response ? answer : HttpResponse.json(answer)
     }),
   )
-  return sent
+  return Object.assign(sent, { files })
 }
 
-/** A statement whose bytes say its name: jsdom sends every part as `blob`. */
 function aFile(name = 'releve.csv'): File {
-  return new File([`date,event_type\n# ${name}\n`], name, { type: 'text/csv' })
-}
-
-/** The files a multipart body carries, in order, by the name their bytes say. */
-function filesOf(body: string): string[] {
-  return Array.from(body.matchAll(/^# (\S+)$/gm), (match) => match[1])
+  return new File(['date,event_type\n'], name, { type: 'text/csv' })
 }
 
 async function handOver(user: ReturnType<typeof renderApp>['user'], ...names: string[]) {
@@ -194,6 +198,10 @@ const TWO = aPreview(
 )
 
 describe('the import page', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('reads at once a file chosen on the empty ledger', async () => {
     const sent = previewing()
     handOverFile([aFile()])
@@ -486,7 +494,7 @@ describe('the import page', () => {
 
     const table = await screen.findByRole('table', { name: 'Aperçu de l’import' })
     expect(sent).toHaveLength(1)
-    expect(filesOf(sent[0])).toEqual(['a.csv', 'b.csv'])
+    expect(sent.files[0]).toEqual(['a.csv', 'b.csv'])
     expect(fieldOf(sent[0], 'account_id')).toBe('alpha')
     expect(within(table).getByRole('columnheader', { name: 'Fichier' })).toBeInTheDocument()
     expect(within(table).getAllByRole('cell', { name: 'a.csv' })).toHaveLength(2)
@@ -524,7 +532,7 @@ describe('the import page', () => {
     await user.click(screen.getByRole('button', { name: 'Retirer b.csv' }))
 
     await waitFor(() => expect(sent).toHaveLength(2))
-    expect(filesOf(sent[1])).toEqual(['a.csv'])
+    expect(sent.files[1]).toEqual(['a.csv'])
   })
 
   it('previews every file again when one is added', async () => {
@@ -536,7 +544,7 @@ describe('the import page', () => {
     await user.upload(screen.getByLabelText('Ajouter un relevé'), aFile('b.csv'))
 
     await waitFor(() => expect(sent).toHaveLength(2))
-    expect(filesOf(sent[1])).toEqual(['a.csv', 'b.csv'])
+    expect(sent.files[1]).toEqual(['a.csv', 'b.csv'])
   })
 
   it('goes back to the drop zone when the last file is removed', async () => {
