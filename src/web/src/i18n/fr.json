@@ -919,6 +919,7 @@
   "agent.tool.read_logs": "Lecture du journal.",
   "agent.tool.web_search": "Recherche sur le web.",
   "agent.tool.draft_bug_report": "Rédaction d’un rapport de bug.",
+  "agent.tool.calculate": "Calcul d’un chiffre.",
   "agent.profile": "Votre profil",
   "agent.profile.all": "Tout votre profil",
   "agent.profile.more": "{count, plural, one {# autre} other {# autres}}",

@@ -1,6 +1,6 @@
 """The built-in agent's own tools: the System page, read (#1625), its
-journal, secrets masked (#1627), and a bug report drafted for the owner to
-file (#1630).
+journal, secrets masked (#1627), a bug report drafted for the owner to
+file (#1630), and the calculator (#1742).
 
 Over a real store and the process's own recorder, as ``/api/runtime`` and
 ``/api/advisories`` are tested; no provider is ever called.
@@ -461,3 +461,73 @@ def test_no_label_to_check_against_and_nothing_is_drafted(
 
     assert 'nothing is drafted' in said
     assert bug_report.NEW_ISSUE not in said
+
+
+# --- calculate (#1742) -------------------------------------------------------
+
+def _calculated(tmp_path, args):
+    """What the agent reads back from one ``calculate`` call with ``args``."""
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+    from pydantic_ai.messages import RetryPromptPart, ToolReturnPart
+    from pydantic_ai.models.function import FunctionModel
+
+    def respond(messages, info):
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart('calculate', args)])
+        return ModelResponse(parts=[TextPart('done')])
+    runtime, _ = build_runtime(tmp_path)
+    assistant = agent.build_agent(
+        FunctionModel(respond), mcp_server.build_server(runtime),
+        agent_diagnostics.build_toolset(runtime), thinking='low')
+    result = asyncio.run(assistant.run('Calculate it.'))
+    answer, = [part for message in result.all_messages()
+               for part in message.parts
+               if isinstance(part, (ToolReturnPart, RetryPromptPart))]
+    return answer
+
+
+def test_the_agent_calculates_an_expression(tmp_path):
+    answer = _calculated(tmp_path, {'expression': '1234.5 * 3 + 10'})
+
+    assert answer.content == {'operation': 'arithmetic', 'value': 3713.5,
+                              'percent': None, 'tolerance': None,
+                              'reason': None}
+
+
+def test_the_agent_calculates_a_money_weighted_return_and_its_tolerance(
+        tmp_path):
+    answer = _calculated(tmp_path, {'flows': [
+        {'day': '2025-01-01', 'amount': -1000},
+        {'day': '2026-01-01', 'amount': 1100}]})
+
+    assert answer.content['operation'] == 'xirr'
+    assert answer.content['percent'] == pytest.approx(10.0, abs=1e-6)
+    assert answer.content['tolerance'] == 1e-9
+    assert answer.content['reason'] is None
+
+
+def test_no_rate_is_an_answer_that_says_why_not_a_refusal(tmp_path):
+    answer = _calculated(tmp_path, {'flows': [
+        {'day': '2025-01-01', 'amount': -1000},
+        {'day': '2026-01-01', 'amount': -100}]})
+
+    assert answer.content['value'] is None
+    assert answer.content['reason'].startswith('no sign change')
+
+
+@pytest.mark.parametrize('args, said', [
+    ({'expression': "__import__('os')"},
+     'this calculation is refused: the call __import__(…) is not supported'),
+    ({'expression': '2 ** 99999'},
+     'this calculation is refused: the operator ** is not supported'),
+    ({'expression': '1 / 0'}, 'this calculation is refused: division by zero'),
+    ({}, 'this calculation is refused: give exactly one of'),
+    ({'expression': '1', 'flows': []},
+     'this calculation is refused: give exactly one of'),
+])
+def test_what_the_calculator_does_not_take_is_refused_not_failed(
+        tmp_path, args, said):
+    """The page draws a reason opening this way as *refused* (#1721)."""
+    answer = _calculated(tmp_path, args)
+
+    assert said in answer.model_response_str()

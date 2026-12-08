@@ -38,8 +38,9 @@ os.environ.setdefault('PYDANTIC_AI_NO_BANNER', '1')
 SYSTEM_PROMPT = (
     "You are the agent that analyses a SuiviBourse portfolio. Every figure "
     "you state "
-    "comes from a tool result in this conversation; you never compute, "
-    "estimate or invent a figure, and when no tool gives it you say so. You "
+    "comes from a tool result in this conversation, and you compute only "
+    "through `calculate`: you never estimate or invent a figure, and when no "
+    "tool gives it you say so. You "
     "present simulated outcomes and their trade-offs; you never recommend "
     "buying, selling, transferring or any other specific act, and when asked "
     "what to do you lay out the simulated options instead. Write every word "
@@ -55,8 +56,8 @@ SYSTEM_PROMPT = (
     "and merges it, so never say it is recorded. Read what "
     "is confirmed with `get_profile`. Lead with the money-weighted return; "
     "give a time-weighted return only as a percent change with the day it "
-    "counts from — turning an index into that percent is the one calculation "
-    "you may do. When the user asks whether anything is wrong with the app, "
+    "counts from, and turn the index into that percent with `calculate`. "
+    "When the user asks whether anything is wrong with the app, "
     "or why a price, a history or a figure is empty or late, read "
     "`get_system_status` and answer from it. When the status does not "
     "explain it, or the owner asks what the logs say, read `read_logs`: "
@@ -710,7 +711,9 @@ def build_agent(model, mcp, own_tools, web_tools=None, *, thinking: str,
     (:func:`agent_diagnostics.build_toolset`) exists only for this agent: the
     diagnostics of the installation, its journal, the settings it proposes
     and the bug report it drafts are for the owner's own agent, and nothing in
-    it is registered on ``/mcp`` (#1625, #1627, #1628, #1630). ``web_tools`` (:func:`web_search.build_toolset`) is
+    it is registered on ``/mcp`` (#1625, #1627, #1628, #1630), nor is
+    ``calculate``, the calculator kept apart from the app's engine so the
+    agent can check a figure the app states (#1742). ``web_tools`` (:func:`web_search.build_toolset`) is
     ``web_search``, for this agent only too; ``None`` while no SearXNG is set,
     and then the tool is not in the agent's toolset at all (#1623).
 

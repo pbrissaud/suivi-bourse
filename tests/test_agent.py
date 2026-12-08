@@ -107,6 +107,16 @@ def test_the_prompt_names_an_account_by_its_label_and_quotes_no_field():
 
 def test_the_prompt_says_how_to_state_a_return():
     assert 'Lead with the money-weighted return' in agent.SYSTEM_PROMPT
+    assert ('only as a percent change with the day it counts from, and turn '
+            'the index into that percent with `calculate`') in agent.SYSTEM_PROMPT
+
+
+def test_the_prompt_says_the_agent_computes_only_through_the_calculator():
+    """#1742: the rule was « you never compute »; a check needs a calculator,
+    and only that one."""
+    assert 'you compute only through `calculate`' in agent.SYSTEM_PROMPT
+    assert 'you never estimate or invent a figure' in agent.SYSTEM_PROMPT
+    assert 'never compute' not in agent.SYSTEM_PROMPT
 
 
 def test_the_prompt_says_when_to_read_the_system_status():
@@ -344,9 +354,19 @@ def test_an_openai_turn_carries_the_about_text_too(tmp_path):
 def test_the_prompt_changed_by_one_clause_only():
     """The prompt is the cached prefix of every thread: #1620 touches the
     language rule, which yields to the owner's text, and #1740 stretches it to
-    a sentence before a tool call, and not a byte more."""
+    a sentence before a tool call, and #1742 lets the agent compute through
+    `calculate` only, and not a byte more."""
     import hashlib
     before = agent.SYSTEM_PROMPT.replace(
+        "comes from a tool result in this conversation, and you compute only "
+        "through `calculate`: you never estimate or invent a figure, and when "
+        "no tool gives it you say so.",
+        "comes from a tool result in this conversation; you never compute, "
+        "estimate or invent a figure, and when no tool gives it you say so."
+    ).replace(
+        "counts from, and turn the index into that percent with `calculate`.",
+        "counts from — turning an index into that percent is the one "
+        "calculation you may do.").replace(
         "Write every word the owner reads in the language of the user's last "
         "message, unless the owner's About-me text asks for another; a "
         "sentence before a tool call is read too, and you never announce a "
@@ -370,7 +390,7 @@ def test_the_agent_gets_the_system_status_and_mcp_does_not(tmp_path):
     sent = [tool['name'] for tool in first['tools']]
     served = [tool.name for tool in listed(runtime)]
     for own in ('get_system_status', 'propose_setting', 'read_logs',
-                'draft_bug_report'):
+                'draft_bug_report', 'calculate'):
         assert own in sent
         assert own not in served
     assert set(served) < set(sent)

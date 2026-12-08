@@ -1,13 +1,13 @@
 """The built-in agent's own tools: the System page, read (#1625), its
 journal, secrets masked (#1627), a setting proposed for the owner to
-confirm (#1628, #1629), and a bug report drafted for the owner to file
-(#1630).
+confirm (#1628, #1629), a bug report drafted for the owner to file
+(#1630), and a calculator kept apart from the app's engine (#1742).
 
 Served to the owner's built-in agent only, through :func:`agent.build_agent`.
 Nothing here is registered on the ``/mcp`` server: a client the owner connects
 there never sees these tools (decided on 2026-11-20).
 """
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
 
 import duckdb
@@ -15,6 +15,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from application import accounts
 from application import advisories
+from application import agent_calculator
 from application import bug_report
 from application import installation_facts
 from application import instants
@@ -136,6 +137,33 @@ a day, an hour and a version are the only ones read as such. The refusal \
 says which: rewrite the text without it and call the tool again. Never work \
 around a refusal: when the owner asks for their portfolio's value, a \
 quantity or an account in the report, say it cannot be there, and why.\
+"""
+
+
+CALCULATE_DESCRIPTION = f"""\
+The only way you compute. It reckons on numbers given in the call and reads \
+nothing of the portfolio: take every number from a tool result in this \
+conversation. It is not the app's engine, so it can check a figure the app \
+states. Give exactly one of:
+
+- `expression`: arithmetic, at most {agent_calculator.MAX_EXPRESSION} \
+characters: numbers with a dot for decimals, `+ - * /`, parentheses, a sign, \
+`sum(a, b, …)` and `round(x, digits)` with 0 to \
+{agent_calculator.MAX_DIGITS} digits. Reckoned in decimal. Nothing else is \
+read: no power, no name, no other call. Turn a time-weighted index into a \
+percent change here: `(later / earlier - 1) * 100`, where `earlier` is \
+the index on the day it counts from (100 on the series' first day).
+- `flows`: dated amounts for a money-weighted return (XIRR), at most \
+{agent_calculator.MAX_FLOWS}, each `{{day, amount}}` signed as the investor \
+sees it: money paid in is negative, money got back, and the value held on \
+the last day, positive. Days count actual/365 from the first flow, as the \
+app counts them. The answer is the annualised rate as a fraction and as a \
+percent, found to within its `tolerance` (a fraction of the rate), or no \
+rate and why: fewer than two days, no sign change, or no rate in range.
+
+What is not a number or a supported operation, a division by zero or an \
+input past a cap is refused: say the operation is not supported and why, \
+and do not work the figure out yourself instead.\
 """
 
 
@@ -283,6 +311,19 @@ class ProposedSetting(TypedDict):
 class DraftedReport(TypedDict):
     url: str
     note: str
+
+
+class Flow(TypedDict):
+    day: date
+    amount: float
+
+
+class Calculation(TypedDict):
+    operation: Literal['arithmetic', 'xirr']
+    value: Optional[float]
+    percent: Optional[float]
+    tolerance: Optional[float]
+    reason: Optional[str]
 
 
 _SHAPE = TypeAdapter(SystemStatus)
@@ -585,6 +626,27 @@ def build_toolset(runtime, checker=None):
                         "link under your answer, and files the report "
                         "themself on GitHub. Never retype the link."}
 
+    def calculate(expression: Optional[str] = None,
+                  flows: Optional[List[Flow]] = None) -> Calculation:
+        """Arithmetic or XIRR on what the call gives, through
+        :mod:`agent_calculator` and never the app's engine. What it does not
+        take is a refusal, read and relayed, not retried."""
+        try:
+            if (expression is None) == (flows is None):
+                raise agent_calculator.Refused(
+                    'give exactly one of an expression or flows')
+            if expression is not None:
+                value = agent_calculator.evaluate(expression)
+                return {'operation': 'arithmetic', 'value': value,
+                        'percent': None, 'tolerance': None, 'reason': None}
+            rate, why = agent_calculator.xirr(agent_calculator.flows_of(flows))
+        except agent_calculator.Refused as exc:
+            raise ToolFailed(refusal('calculation', f'{exc}.')) from exc
+        return {'operation': 'xirr', 'value': rate,
+                'percent': None if rate is None else rate * 100,
+                'tolerance': agent_calculator.XIRR_TOLERANCE,
+                'reason': why or None}
+
     toolset = FunctionToolset()
     toolset.add_function(
         get_system_status, description=GET_SYSTEM_STATUS_DESCRIPTION)
@@ -593,4 +655,5 @@ def build_toolset(runtime, checker=None):
         propose_setting, description=PROPOSE_SETTING_DESCRIPTION)
     toolset.add_function(
         draft_bug_report, description=DRAFT_BUG_REPORT_DESCRIPTION)
+    toolset.add_function(calculate, description=CALCULATE_DESCRIPTION)
     return toolset
