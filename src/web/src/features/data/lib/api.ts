@@ -319,7 +319,7 @@ export interface ImportPreviewRow {
   fee: number | null
   amount: number | null
   notes: string | null
-  /** The account the line goes into: the one it names, else the picked one. */
+  /** The account the line names, or `null` when it names none. */
   account: string | null
   /** Set on a `duplicate`: the held event it repeats, and what matched. */
   matched_event_id: string | null
@@ -427,6 +427,12 @@ export interface ImportCommitReceipt {
   accounts_created: string[]
 }
 
+/**
+ * Where a group of the preview is written (#1641): a named group by its `name`,
+ * a file's unnamed lines by `file`, and `to` a declared account.
+ */
+export type ImportRoute = { name: string; to: string } | { file: number; to: string }
+
 /** The statuses a commit may agree to leave out; any other one left refuses it (#1641). */
 export type ImportSkippable = Extract<ImportRowStatus, 'unknown_security' | 'unreadable'>
 
@@ -469,29 +475,33 @@ export const dataApi = {
    */
   deleteEvents: (ids: readonly string[]) => send<BulkRemoval>(ROUTES.events, 'DELETE', { ids }),
   /**
-   * Read `files` together against `accountId`'s ledger, the account of the lines
-   * that name none: one request, one token, whatever the number of statements.
+   * Read `files` together, against no account (#1774): every account the files
+   * name is a group of `accounts`, declared or not, and each file's unnamed lines
+   * are a group of their own. One request, one token, whatever the number of
+   * statements; where each group goes is said at the commit, by `route`.
    */
-  previewImport: (files: readonly File[], accountId: string) =>
-    upload<ImportPreview>(ROUTES.eventsImportPreview, files, [], {
-      account_id: [accountId],
-    }),
+  previewImport: (files: readonly File[]) =>
+    upload<ImportPreview>(ROUTES.eventsImportPreview, files),
   /**
    * Write the previewed rows. `skip` names the statuses the reader agreed to
    * leave out: a line still in another status than `new` or `duplicate` once
-   * the server judges again refuses the whole commit (#1641).
+   * the server judges again refuses the whole commit (#1641). `route` sends a
+   * group to a declared account; a named group left out goes to the account of
+   * its own name.
    */
   commitImport: (
     token: string,
     associate: readonly ImportResolution[] = [],
     foreign: readonly ImportAmountsIn[] = [],
     skip: readonly ImportSkippable[] = [],
+    route: readonly ImportRoute[] = [],
   ) =>
     send<ImportCommitReceipt>(ROUTES.eventsImportCommit, 'POST', {
       token,
       associate,
       ...(foreign.length > 0 ? { foreign } : {}),
       ...(skip.length > 0 ? { skip } : {}),
+      ...(route.length > 0 ? { route } : {}),
     }),
   /** `id` previews an edit of that event rather than a new one. */
   previewEvent: (draft: EventDraft, id?: string) =>

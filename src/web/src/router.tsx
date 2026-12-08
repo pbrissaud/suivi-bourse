@@ -156,7 +156,7 @@ const dataRoute = createRoute({
 
 /**
  * The import, a page under the ledger (« Relevé »): `?account=` pre-selects
- * the account the file goes into.
+ * the account of the lines that name none (#1774).
  */
 const importRoute = createRoute({
   getParentRoute: () => rootRoute,
