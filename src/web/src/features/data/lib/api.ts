@@ -367,7 +367,12 @@ export interface ImportCommitReceipt {
   duplicate: number
   unknown_security: number
   unreadable: number
+  /** The ids of the accounts the commit declared (#1641). */
+  accounts_created: string[]
 }
+
+/** The statuses a commit may agree to leave out; any other one left refuses it (#1641). */
+export type ImportSkippable = Extract<ImportRowStatus, 'unknown_security' | 'unreadable'>
 
 /** The effect line's data: what writing a candidate event does to its account's cash. */
 export interface EventEffect {
@@ -412,15 +417,22 @@ export const dataApi = {
     upload<ImportPreview>(ROUTES.eventsImportPreview, [file], [], {
       account_id: [accountId],
     }),
+  /**
+   * Write the previewed rows. `skip` names the statuses the reader agreed to
+   * leave out: a line still in another status than `new` or `duplicate` once
+   * the server judges again refuses the whole commit (#1641).
+   */
   commitImport: (
     token: string,
     associate: readonly ImportResolution[] = [],
     foreign: readonly ImportAmountsIn[] = [],
+    skip: readonly ImportSkippable[] = [],
   ) =>
     send<ImportCommitReceipt>(ROUTES.eventsImportCommit, 'POST', {
       token,
       associate,
       ...(foreign.length > 0 ? { foreign } : {}),
+      ...(skip.length > 0 ? { skip } : {}),
     }),
   /** `id` previews an edit of that event rather than a new one. */
   previewEvent: (draft: EventDraft, id?: string) =>

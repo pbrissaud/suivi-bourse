@@ -235,10 +235,42 @@ describe('the import page', () => {
     await user.click(screen.getByRole('button', { name: 'Importer 2 événements' }))
 
     await waitFor(() =>
-      expect(committed).toEqual({ token: 'tok-1', associate: [{ row: 4, security: 'CW8.PA' }] }),
+      expect(committed).toEqual({
+        token: 'tok-1',
+        associate: [{ row: 4, security: 'CW8.PA' }],
+        // The unreadable line stays out, as the page says; the stranger is associated.
+        skip: ['unreadable'],
+      }),
     )
     // Back on the ledger once it is written.
     expect(await screen.findByRole('link', { name: 'Importer' })).toBeInTheDocument()
+  })
+
+  it('agrees to leave out the lines it shows as left out', async () => {
+    previewing()
+    let committed: unknown
+    server.use(
+      http.post(ROUTES.eventsImportCommit, async ({ request }) => {
+        committed = await request.json()
+        return HttpResponse.json(
+          { imported: 1, duplicate: 2, unknown_security: 1, unreadable: 1, accounts_created: [] },
+          { status: 201 },
+        )
+      }),
+    )
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+    await screen.findByRole('table', { name: 'Aperçu de l’import' })
+
+    await user.click(screen.getByRole('button', { name: 'Importer 1 événement' }))
+
+    await waitFor(() =>
+      expect(committed).toEqual({
+        token: 'tok-1',
+        associate: [],
+        skip: ['unknown_security', 'unreadable'],
+      }),
+    )
   })
 
   it('says a refusal of the file in the server’s terms, and offers another file', async () => {

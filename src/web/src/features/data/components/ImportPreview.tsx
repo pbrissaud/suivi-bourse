@@ -58,6 +58,7 @@ import {
   type ImportPreview as Preview,
   type ImportPreviewRow,
   type ImportResolution,
+  type ImportSkippable,
   type ImportRowStatus,
   type LedgerEvent,
 } from '@/features/data/lib/api'
@@ -135,7 +136,15 @@ export function ImportPreview({ account: asked }: { account?: string }) {
         currency: line.currency,
         amounts_in: amountsIn[line.symbol] ?? 'base',
       }))
-      return dataApi.commitImport(token, associate, foreign)
+      // What the page shows as left out is what the reader agrees to leave out:
+      // an unreadable line, and a stranger nobody associated.
+      const rows = preview?.rows ?? []
+      const skip: ImportSkippable[] = []
+      if (rows.some((row) => row.status === 'unknown_security' && !(row.row in resolved))) {
+        skip.push('unknown_security')
+      }
+      if (rows.some((row) => row.status === 'unreadable')) skip.push('unreadable')
+      return dataApi.commitImport(token, associate, foreign, skip)
     },
     onSuccess: (receipt) => {
       // Every figure in the product is downstream of the ledger.
