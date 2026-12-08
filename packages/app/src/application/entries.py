@@ -204,12 +204,18 @@ def create_many(store, drafts: Sequence[Event], *,
 def record_many(store, drafts: Sequence[Event], *,
                 base_currency: Optional[str] = None,
                 declare_accounts: Sequence[str] = (),
-                stated: Optional[Mapping[str, str]] = None) -> List[Event]:
+                stated: Optional[Mapping[str, str]] = None,
+                stamps: Optional[Sequence[Optional[str]]] = None) -> List[Event]:
     """:func:`create_many` for a caller already inside its own transaction.
 
     ``store.transaction()`` does not nest, so a gesture that must write the
-    ledger *and* something else together (a merged proposal, #1119) opens the
-    one transaction and writes the ledger through here.
+    ledger *and* something else together (a merged proposal, #1119; an import
+    that declares its accounts, #1641) opens the one transaction and writes the
+    ledger through here.
+
+    ``stamps``, when given, is the ``amounts_currency`` of each draft in turn,
+    in place of ``stated``'s by-symbol answer: a batch of several files states
+    its units per file.
     """
     stated = stated or {}
     for account_id in declare_accounts:
@@ -253,7 +259,8 @@ def record_many(store, drafts: Sequence[Event], *,
         [[event.id, event.date, event.event_type.value, event.account,
           event.symbol, event.name, event.quantity, event.unit_price,
           event.fee, event.amount, event.notes,
-          stated.get(event.symbol)] for event in stored])
+          stated.get(event.symbol) if stamps is None else stamps[i]]
+         for i, event in enumerate(stored)])
 
     _stamp_write(store)
     _replays(store)
@@ -410,6 +417,11 @@ def judge(store, drafts: Sequence[Event], *,
                key=lambda event: event.date))
 
 
+def settled_all(store, drafts: Sequence[Event]) -> List[Event]:
+    """The drafts as the writer will judge them (symbol folded, name filled)."""
+    return _settled_all(store, drafts)
+
+
 def _settled_all(store, drafts: Sequence[Event]) -> List[Event]:
     """A whole file settled, on **one** read of what the ledger calls things."""
     known = _known_names(store)
@@ -540,5 +552,5 @@ __all__ = [
     'DUPLICATE_KEY_COLUMNS', 'AMOUNT_PRECISION',
     'UnknownEntry', 'InvalidEntry', 'Duplicate',
     'Effect', 'effect', 'create', 'create_many', 'record_many', 'update', 'remove', 'remove_keys',
-    'content_key', 'split_duplicates', 'judge', 'cap_dividend_fees',
+    'content_key', 'split_duplicates', 'judge', 'settled_all', 'cap_dividend_fees',
 ]

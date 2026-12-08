@@ -91,13 +91,14 @@ def test_association_commits_the_file_and_teaches_the_isin(ledger):
                               (3, 'unknown_security')]
 
     answer = client.post('/api/events/import/commit', json={
-        'token': body['token'],
+        'token': body['token'], 'skip': ['unknown_security'],
         'associate': [{'row': 2, 'security': 'ai.pa'}]})
 
     assert answer.status_code == 201
-    # The SELL has no association: it stays out, and the file is not refused.
+    # The SELL has no association: the reader agreed to leave it out.
     assert answer.get_json() == {'imported': 2, 'duplicate': 0,
-                                 'unknown_security': 1, 'unreadable': 0}
+                                 'unknown_security': 1, 'unreadable': 0,
+                                 'accounts_created': []}
     written = opened.query(
         "SELECT symbol, event_type, quantity, unit_price, fee FROM event "
         "WHERE date = DATE '2026-11-06'")
@@ -128,7 +129,8 @@ def test_the_commit_judges_again_and_writes_each_row_once(ledger):
 
     assert one.get_json()['imported'] == 1
     assert two.get_json() == {'imported': 0, 'duplicate': 1,
-                              'unknown_security': 0, 'unreadable': 0}
+                              'unknown_security': 0, 'unreadable': 0,
+                              'accounts_created': []}
     assert opened.query("SELECT count(*) FROM event WHERE date = DATE '2026-11-02'") == [(1,)]
 
 
@@ -239,7 +241,8 @@ def test_a_full_export_keeps_each_row_in_its_own_account(tmp_path):
     assert body['rows'][3]['status'] == 'unreadable'
     assert 'nope' in body['rows'][3]['reason']
 
-    done = client.post('/api/events/import/commit', json={'token': body['token']})
+    done = client.post('/api/events/import/commit',
+                       json={'token': body['token'], 'skip': ['unreadable']})
     assert done.get_json()['imported'] == 2
     rows = opened.query("SELECT account FROM event WHERE event_type = 'DEPOSIT'")
     assert sorted(r[0] for r in rows) == ['cto', 'cto', 'pea']
