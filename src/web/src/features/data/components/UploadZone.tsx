@@ -1,17 +1,18 @@
 /**
- * **Where a statement is handed over** (« Relevé », #811): the import page's
- * first screen, before any file is in hand.
+ * **Where statements are handed over** (« Relevé », #811, #1773): the import
+ * page's first screen, before any file is in hand.
  *
  * The picker is the target and the rectangle is around it: what carries the
  * accessible name is a real `<input type="file">` (hidden from the reader's tree and
- * the tab order, so « Choisir un fichier » is announced once: the button is what
+ * the tab order, so « Choisir des fichiers » is announced once: the button is what
  * a pointer or a keyboard reaches, and it clicks the input), and
  * the drop handler is the same call reached another way, so a reader without a
  * pointer is never left outside. A drag that carries no file — a selected word,
  * a link — is left alone, so the browser keeps its own behaviour for it.
  *
- * One file at a time: the preview names its format, its account and every line,
- * and a batch would have to say which file each line came from.
+ * Several files at a time: every file of a drop, every file the picker
+ * returns. They are read together in one preview, which names the file each
+ * line comes from.
  */
 import { useRef, useState, type DragEvent } from 'react'
 import { Upload } from 'lucide-react'
@@ -24,10 +25,10 @@ import { cn } from '@/lib/utils'
 const ACCEPTED = '.csv,.xlsx'
 
 export function UploadZone({
-  onFile,
+  onFiles,
   disabled = false,
 }: {
-  onFile: (file: File) => void
+  onFiles: (files: File[]) => void
   disabled?: boolean
 }) {
   const { t } = useI18n()
@@ -51,8 +52,8 @@ export function UploadZone({
         if (!carriesFile(event)) return
         event.preventDefault()
         setOver(false)
-        const [file] = Array.from(event.dataTransfer.files ?? [])
-        if (file && !disabled) onFile(file)
+        const files = Array.from(event.dataTransfer.files ?? [])
+        if (files.length > 0 && !disabled) onFiles(files)
       }}
       className={cn(
         'flex flex-col items-center gap-4 rounded-lg border border-dashed px-6 py-16 text-center',
@@ -68,12 +69,13 @@ export function UploadZone({
         aria-hidden
         tabIndex={-1}
         accept={ACCEPTED}
+        multiple
         className="sr-only"
         disabled={disabled}
         onChange={(event) => {
-          const file = event.target.files?.[0]
-          if (file) onFile(file)
+          const files = Array.from(event.target.files ?? [])
           event.target.value = ''
+          if (files.length > 0) onFiles(files)
         }}
       />
       <Button type="button" disabled={disabled} onClick={() => input.current?.click()}>

@@ -297,7 +297,9 @@ export type ImportRowStatus = (typeof IMPORT_ROW_STATUSES)[number]
 export type ImportMatchCriterion = 'isin' | 'symbol' | 'date' | 'quantity' | 'price' | 'amount'
 
 export interface ImportPreviewRow {
-  /** 1-based position among the file's lines: the number a resolution names. */
+  /** The index in `files` of the statement this line comes from (#1641). */
+  file: number
+  /** 1-based position among its file's lines: `(file, row)` is what a resolution names. */
   row: number
   status: ImportRowStatus
   /** Why an `unreadable` line is, in the server's words (English: the front says it by `reason_code`). */
@@ -322,12 +324,59 @@ export interface ImportPreviewRow {
   /** Set on a `duplicate`: the held event it repeats, and what matched. */
   matched_event_id: string | null
   matched_on: ImportMatchCriterion[] | null
+  /** Set on a `duplicate` that repeats an earlier line of the batch rather than the ledger. */
+  duplicate_of: ImportRowRef | null
+}
+
+/** One line of a batch, by the statement it is in and its place there. */
+export interface ImportRowRef {
+  file: number
+  row: number
+}
+
+/** One statement of a previewed batch, in the order sent (#1641). */
+export interface ImportPreviewFile {
+  file: number
+  filename: string
+  rows: number
+  period: ImportPeriod | null
+  /** The accounts the statement's lines go to. */
+  accounts: string[]
+  counts: Record<ImportRowStatus, number>
+}
+
+/** One group of the batch: an account the files name, or one file's unnamed lines. */
+export interface ImportPreviewAccount {
+  name: string | null
+  files: number[]
+  declared: boolean
+  rows: number
+  period: ImportPeriod | null
+}
+
+/**
+ * **What would refuse the write** (#1641), found by replaying the new rows on
+ * the ledger. A line the validator turns down carries `file`, `row` and
+ * `field`; a sale of more than the account holds carries `symbol`, `day`,
+ * `wanted` and `owned`. `detail` is the server's English, for the rest.
+ */
+export interface ImportBlocking {
+  detail: string
+  account: string | null
+  file?: number | null
+  row?: number | null
+  field?: string | null
+  symbol?: string | null
+  day?: string | null
+  wanted?: number | null
+  owned?: number | null
 }
 
 export interface ImportPreview {
   token: string
+  /** The first file's name; the page reads `files`. */
   filename: string
-  account_id: string
+  account_id: string | null
   /** The file names an account per line (the app's own export does). */
   has_accounts: boolean
   /** The lines that name no account: the ones the picked account decides. */
@@ -339,6 +388,11 @@ export interface ImportPreview {
   /** Securities whose currency could not be checked in time. */
   unverified: string[]
   counts: Record<ImportRowStatus, number>
+  /** One entry per statement sent, in order: `row.file` indexes it. */
+  files: ImportPreviewFile[]
+  accounts: ImportPreviewAccount[]
+  /** Empty, or the reasons the commit would be refused: then nothing is written. */
+  blocking: ImportBlocking[]
   rows: ImportPreviewRow[]
 }
 
@@ -357,6 +411,8 @@ export interface ImportAmountsIn {
 }
 
 export interface ImportResolution {
+  /** The statement of the batch the line is in. */
+  file: number
   row: number
   /** The ticker the owner says the line's security is. */
   security: string
@@ -412,9 +468,12 @@ export const dataApi = {
    * skipped by the server, and the answer counts what actually left.
    */
   deleteEvents: (ids: readonly string[]) => send<BulkRemoval>(ROUTES.events, 'DELETE', { ids }),
-  /** Read `file` against `accountId`'s ledger: the account of the lines that name none. */
-  previewImport: (file: File, accountId: string) =>
-    upload<ImportPreview>(ROUTES.eventsImportPreview, [file], [], {
+  /**
+   * Read `files` together against `accountId`'s ledger, the account of the lines
+   * that name none: one request, one token, whatever the number of statements.
+   */
+  previewImport: (files: readonly File[], accountId: string) =>
+    upload<ImportPreview>(ROUTES.eventsImportPreview, files, [], {
       account_id: [accountId],
     }),
   /**

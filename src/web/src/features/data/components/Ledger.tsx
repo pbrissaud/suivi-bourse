@@ -319,19 +319,20 @@ export function Ledger({
                 // format's page quietly under it.
                 action: (
                   <div className="flex flex-wrap items-center gap-2">
-                    {/* One gesture: the chosen file goes straight to the preview. */}
+                    {/* One gesture: the chosen files go straight to the preview. */}
                     <input
                       ref={chooser}
                       type="file"
                       accept=".csv,.xlsx"
+                      multiple
                       className="sr-only"
                       tabIndex={-1}
                       aria-label={t('import.choose')}
                       onChange={(event) => {
-                        const file = event.target.files?.[0]
+                        const files = Array.from(event.target.files ?? [])
                         event.target.value = ''
-                        if (!file) return
-                        handOver(file)
+                        if (files.length === 0) return
+                        handOver(files)
                         void navigate({ to: '/ledger/import', search: {} })
                       }}
                     />
