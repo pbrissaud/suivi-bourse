@@ -111,6 +111,13 @@ def test_the_prompt_says_how_to_state_a_return():
             'the index into that percent with `calculate`') in agent.SYSTEM_PROMPT
 
 
+def test_the_prompt_says_how_to_check_the_money_weighted_return():
+    """#1743: the inputs, the flows shown, the calculator, then a verdict."""
+    assert 'read `get_figure_inputs`, list the flows' in agent.SYSTEM_PROMPT
+    assert ('recompute the rate with `calculate`' in agent.SYSTEM_PROMPT)
+    assert 'within the stated tolerance, or give the gap' in agent.SYSTEM_PROMPT
+
+
 def test_the_prompt_says_the_agent_computes_only_through_the_calculator():
     """#1742: the rule was « you never compute »; a check needs a calculator,
     and only that one."""
@@ -355,9 +362,16 @@ def test_the_prompt_changed_by_one_clause_only():
     """The prompt is the cached prefix of every thread: #1620 touches the
     language rule, which yields to the owner's text, and #1740 stretches it to
     a sentence before a tool call, and #1742 lets the agent compute through
-    `calculate` only, and not a byte more."""
+    `calculate` only, and #1743 adds the check of the money-weighted return,
+    and not a byte more."""
     import hashlib
     before = agent.SYSTEM_PROMPT.replace(
+        "When the owner asks whether their money-weighted return is right, for "
+        "the portfolio or an account, read `get_figure_inputs`, list the flows "
+        "it gives (day and amount) and the value held on its day, recompute the "
+        "rate with `calculate` over those flows and that value, then say it "
+        "matches the app's rate within the stated tolerance, or give the gap. ",
+        "").replace(
         "comes from a tool result in this conversation, and you compute only "
         "through `calculate`: you never estimate or invent a figure, and when "
         "no tool gives it you say so.",
@@ -390,7 +404,7 @@ def test_the_agent_gets_the_system_status_and_mcp_does_not(tmp_path):
     sent = [tool['name'] for tool in first['tools']]
     served = [tool.name for tool in listed(runtime)]
     for own in ('get_system_status', 'propose_setting', 'read_logs',
-                'draft_bug_report', 'calculate'):
+                'draft_bug_report', 'calculate', 'get_figure_inputs'):
         assert own in sent
         assert own not in served
     assert set(served) < set(sent)

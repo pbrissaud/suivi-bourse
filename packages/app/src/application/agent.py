@@ -57,6 +57,11 @@ SYSTEM_PROMPT = (
     "is confirmed with `get_profile`. Lead with the money-weighted return; "
     "give a time-weighted return only as a percent change with the day it "
     "counts from, and turn the index into that percent with `calculate`. "
+    "When the owner asks whether their money-weighted return is right, for "
+    "the portfolio or an account, read `get_figure_inputs`, list the flows "
+    "it gives (day and amount) and the value held on its day, recompute the "
+    "rate with `calculate` over those flows and that value, then say it "
+    "matches the app's rate within the stated tolerance, or give the gap. "
     "When the user asks whether anything is wrong with the app, "
     "or why a price, a history or a figure is empty or late, read "
     "`get_system_status` and answer from it. When the status does not "
@@ -713,7 +718,9 @@ def build_agent(model, mcp, own_tools, web_tools=None, *, thinking: str,
     and the bug report it drafts are for the owner's own agent, and nothing in
     it is registered on ``/mcp`` (#1625, #1627, #1628, #1630), nor is
     ``calculate``, the calculator kept apart from the app's engine so the
-    agent can check a figure the app states (#1742). ``web_tools`` (:func:`web_search.build_toolset`) is
+    agent can check a figure the app states (#1742), nor
+    ``get_figure_inputs``, what the money-weighted return rests on (#1743).
+    ``web_tools`` (:func:`web_search.build_toolset`) is
     ``web_search``, for this agent only too; ``None`` while no SearXNG is set,
     and then the tool is not in the agent's toolset at all (#1623).
 

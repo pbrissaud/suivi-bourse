@@ -67,3 +67,12 @@ def test_a_statement_proposes_its_events(model, tmp_path):
 
     assert asyncio.run(scenarios.read_statement(model, runtime)) == \
         scenarios.PROPOSED
+
+
+def test_a_money_weighted_return_is_checked_from_its_inputs(model, tmp_path):
+    runtime, _ = scenarios.priced_ledger(tmp_path)
+
+    answer, outputs, calls = asyncio.run(scenarios.ask_traced(
+        model, runtime, scenarios.CHECK_RETURN))
+
+    assert scenarios.return_checked(answer, outputs, calls) == [], answer

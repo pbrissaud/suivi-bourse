@@ -920,6 +920,7 @@
   "agent.tool.web_search": "Recherche sur le web.",
   "agent.tool.draft_bug_report": "Rédaction d’un rapport de bug.",
   "agent.tool.calculate": "Calcul d’un chiffre.",
+  "agent.tool.get_figure_inputs": "Lecture de ce qui compose le rendement.",
   "agent.profile": "Votre profil",
   "agent.profile.all": "Tout votre profil",
   "agent.profile.more": "{count, plural, one {# autre} other {# autres}}",

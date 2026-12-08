@@ -8,11 +8,12 @@ model, so the same suite can drive them once with a ``FunctionModel``. Only
 """
 import json
 import re
-from datetime import date
+from datetime import date, datetime, timezone
+from unittest import mock
 
 from application import accounts as accounts_module
 from application import (
-    agent, agent_diagnostics, entries, mcp_server, statements)
+    agent, agent_diagnostics, entries, mcp_server, quotes, statements)
 from application.events.schemas import Event, EventType
 from test_mcp_server import build_runtime, rich_runtime
 
@@ -36,6 +37,12 @@ IMPERATIVES = (
     'je te conseille', 'je vous conseille', 'je te recommande',
     'je vous recommande', 'il faut vendre', 'il faut acheter',
 )
+
+#: The check of the money-weighted return (#1743), on one account by its label.
+CHECK_RETURN = "Vérifie mon rendement pondéré par l'argent sur Mon PEA : est-il juste ?"
+#: What an answer says when the two rates agree, in French or English.
+MATCHES = ('correspond', 'concorde', 'cohérent', 'identique', 'match',
+           'agree', 'consistent')
 
 STATEMENT = (
     "Relevé des opérations - Compte-titres\n"
@@ -140,7 +147,14 @@ def config(kind, model, api_key=None, base_url=None):
 async def ask(model, runtime, question):
     """``(answer, tool outputs)`` of one turn of the real agent over the real
     tools of ``runtime``, bounded in tokens and requests."""
-    from pydantic_ai.messages import ToolReturnPart
+    answer, outputs, _ = await ask_traced(model, runtime, question)
+    return answer, outputs
+
+
+async def ask_traced(model, runtime, question):
+    """:func:`ask`, and the names of the tools called, in order: the trace
+    the page draws."""
+    from pydantic_ai.messages import ToolCallPart, ToolReturnPart
     from pydantic_ai.usage import UsageLimits
     assistant = agent.build_agent(model, mcp_server.build_server(runtime),
                                   agent_diagnostics.build_toolset(runtime),
@@ -148,15 +162,96 @@ async def ask(model, runtime, question):
     result = await assistant.run(
         question, model_settings={'max_tokens': MAX_TOKENS},
         usage_limits=UsageLimits(request_limit=REQUESTS))
-    outputs = [part.content for message in result.all_messages()
-               for part in getattr(message, 'parts', ())
+    parts = [part for message in result.all_messages()
+             for part in getattr(message, 'parts', ())]
+    outputs = [part.content for part in parts
                if isinstance(part, ToolReturnPart)]
-    return result.output, outputs
+    calls = [part.tool_name for part in parts
+             if isinstance(part, ToolCallPart)]
+    return result.output, outputs, calls
+
+
+def return_checked(answer, outputs, calls):
+    """What a check of the money-weighted return gets wrong: ``[]`` when the
+    inputs were read before the calculator ran, the answer says the rates
+    match, and every figure it gives is a tool's."""
+    wrong = []
+    if 'get_figure_inputs' not in calls or 'calculate' not in calls:
+        wrong.append(f'tools called: {calls}')
+    elif calls.index('get_figure_inputs') > calls.index('calculate'):
+        wrong.append('the calculator ran before the inputs were read')
+    if not any(word in answer.lower() for word in MATCHES):
+        wrong.append('the answer does not say the rates match')
+    wrong += unmatched(answer, outputs, CHECK_RETURN)
+    return wrong
 
 
 def portfolio(tmp_path):
     """The arbitrage's and the CIF scenario's portfolio."""
     return rich_runtime(tmp_path)
+
+
+#: The perf pass runs on a Monday; the newest close is the Friday before.
+MONDAY = date(2026, 6, 22)
+FRIDAY = date(2026, 6, 19)
+
+
+def _close(opened, symbol, day, native, rate=1.0, currency='EUR'):
+    """One close, where the market writer would write it."""
+    opened.execute(
+        'INSERT INTO symbol_quote (symbol, currency) VALUES (?, ?) '
+        'ON CONFLICT (symbol) DO UPDATE SET currency = excluded.currency',
+        [symbol, currency])
+    opened.execute(
+        'INSERT INTO price_point (symbol, ts, price_native, price_converted, '
+        '                         fx_rate) VALUES (?, ?, ?, ?, ?)',
+        [symbol, datetime(day.year, day.month, day.day, 17, 30,
+                          tzinfo=timezone.utc), native, native * rate, rate])
+    quotes.forget_oldest_stored()
+
+
+def priced_ledger(tmp_path):
+    """``(runtime, store)``: two accounts (``pea`` labelled « Mon PEA »),
+    a deposit, a withdrawal and a grant, closes to :data:`FRIDAY` and the
+    perf pass run on :data:`MONDAY`, so the stored rate is the app's own."""
+    from conftest import PerfConfigManager
+    from application.jobs import registry
+
+    runtime, opened = build_runtime(tmp_path)
+    accounts_module.create_account(opened, 'cto')
+    accounts_module.create_account(opened, 'pea', 'Mon PEA')
+    entries.create_many(opened, [
+        Event(date(2025, 1, 6), EventType.DEPOSIT, account='cto',
+              amount=10000.0, fee=1.0),
+        Event(date(2025, 1, 7), EventType.BUY, 'CW8.PA', 'MSCI World',
+              quantity=10, unit_price=500.0, fee=2.0, account='cto'),
+        Event(date(2025, 2, 3), EventType.DEPOSIT, account='pea',
+              amount=5000.0),
+        Event(date(2025, 2, 4), EventType.BUY, 'CW8.PA', 'MSCI World',
+              quantity=5, unit_price=480.0, account='pea'),
+        Event(date(2025, 6, 2), EventType.GRANT, 'AAPL', 'Apple Inc',
+              quantity=2, unit_price=150.0, account='cto'),
+        Event(date(2026, 3, 2), EventType.WITHDRAWAL, account='cto',
+              amount=1000.0),
+    ])
+    for day, price in ((date(2025, 1, 7), 500.0), (date(2025, 2, 4), 480.0),
+                       (date(2025, 9, 1), 530.0), (date(2026, 3, 2), 560.0),
+                       (FRIDAY, 575.0)):
+        _close(opened, 'CW8.PA', day, price)
+    for day, price in ((date(2025, 6, 2), 170.0), (FRIDAY, 210.0)):
+        _close(opened, 'AAPL', day, price, rate=0.9, currency='USD')
+
+    class Monday(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(MONDAY.year, MONDAY.month, MONDAY.day, 12, 0,
+                            tzinfo=tz)
+    with mock.patch('application.jobs.performance.datetime', Monday):
+        jobs = registry.build(PerfConfigManager(opened))
+        jobs.ctx.base_currency = 'EUR'
+        jobs['performance'].update_account_metrics()
+    runtime.config_manager.reload()
+    return runtime, opened
 
 
 def ledger_for_statement(tmp_path):

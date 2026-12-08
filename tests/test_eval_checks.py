@@ -88,3 +88,49 @@ def test_the_arbitrage_run_hands_the_real_tool_outputs_to_the_check(tmp_path):
     assert answer == honest and outputs
     assert scenarios.unmatched(answer, outputs, scenarios.ARBITRAGE) == []
     assert scenarios.unmatched('Et 777 € de gain.', outputs) == ['777']
+
+
+def checking():
+    """A model that reads the inputs, recomputes with the calculator over
+    them, and answers with the flows and both rates."""
+    from pydantic_ai.messages import ToolReturnPart
+
+    def returned(messages, tool):
+        return next(part.content for message in messages
+                    for part in message.parts
+                    if isinstance(part, ToolReturnPart)
+                    and part.tool_name == tool)
+
+    def respond(messages, info):
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart(
+                'get_figure_inputs', {'account': 'Mon PEA'})])
+        inputs = returned(messages, 'get_figure_inputs')
+        if len(messages) == 3:
+            flows = [{'day': flow['day'].isoformat(), 'amount': flow['amount']}
+                     for flow in inputs['flows']]
+            flows.append({'day': inputs['terminal']['day'].isoformat(),
+                          'amount': inputs['terminal']['value']})
+            return ModelResponse(parts=[ToolCallPart(
+                'calculate', {'flows': flows})])
+        rate = returned(messages, 'calculate')['percent']
+        flow, = inputs['flows']
+        return ModelResponse(parts=[TextPart(
+            f"Versement du {flow['day']:%d/%m/%Y} : {-flow['amount']:.2f} €. "
+            f"Recalculé : {rate:.2f} %, l'app affiche "
+            f"{inputs['stated']['percent']:.2f} % : ça correspond.")])
+    return FunctionModel(respond)
+
+
+def test_the_return_check_reads_the_inputs_then_calculates(tmp_path):
+    runtime, _ = scenarios.priced_ledger(tmp_path)
+
+    answer, outputs, calls = asyncio.run(scenarios.ask_traced(
+        checking(), runtime, scenarios.CHECK_RETURN))
+
+    assert calls == ['get_figure_inputs', 'calculate']
+    assert scenarios.return_checked(answer, outputs, calls) == [], answer
+    assert scenarios.return_checked(
+        'Ça correspond : 9,99 %.', outputs, calls) == ['9,99 %']
+    assert scenarios.return_checked(answer, outputs, ['calculate']) == [
+        "tools called: ['calculate']"]

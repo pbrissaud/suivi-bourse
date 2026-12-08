@@ -1,7 +1,8 @@
 """The built-in agent's own tools: the System page, read (#1625), its
 journal, secrets masked (#1627), a setting proposed for the owner to
 confirm (#1628, #1629), a bug report drafted for the owner to file
-(#1630), and a calculator kept apart from the app's engine (#1742).
+(#1630), a calculator kept apart from the app's engine (#1742), and the
+raw inputs behind the money-weighted return, for it to check (#1743).
 
 Served to the owner's built-in agent only, through :func:`agent.build_agent`.
 Nothing here is registered on the ``/mcp`` server: a client the owner connects
@@ -17,6 +18,7 @@ from application import accounts
 from application import advisories
 from application import agent_calculator
 from application import bug_report
+from application import figure_inputs
 from application import installation_facts
 from application import instants
 from application import journal
@@ -164,6 +166,42 @@ rate and why: fewer than two days, no sign change, or no rate in range.
 What is not a number or a supported operation, a division by zero or an \
 input past a cap is refused: say the operation is not supported and why, \
 and do not work the figure out yourself instead.\
+"""
+
+
+GET_FIGURE_INPUTS_DESCRIPTION = """\
+The raw inputs behind the money-weighted return (XIRR) the app shows, so you \
+can recompute it with `calculate` and say whether it is right. Reads only, \
+changes nothing. Read from the ledger's own rows and the stored closes, not \
+from the app's calculation. `account` is an account's `id` or `label`; left \
+out, the whole portfolio.
+
+- `stated`: the rate the app shows, as a fraction (`xirr`) and a percent, and \
+the `day` of the newest figure it belongs to. `null` rates mean the app shows \
+none.
+- `flows`: every external flow up to that day, signed as the investor sees \
+it: a deposit is money paid in (negative), a withdrawal money got back \
+(positive), a grant of shares paid in at its declared value (negative; a \
+grant declared at no price is no flow). Fees are not flows. Buys, sales and \
+dividends move money inside the account and are not flows either.
+- `terminal`: the value held, `value`, which is `cash_balance` plus each of \
+`lines` at `quantity` × `price_converted` (`price_native` in `currency` × \
+`fx_rate`), each at its stored close of `close_day`. A line with no stored \
+close has `null` prices and is left out of `value`: the app carries it at its \
+cost, so the check cannot match; say so. The terminal value is dated \
+`terminal.day`, not today: the day of the newest close any held line rests \
+on, never after the stated day and never before the last flow. A rate dated \
+today drifted every time the clock turned over prices that had not moved, a \
+weekend or a night.
+- `tolerance`: in percentage points, the gap under which the two rates \
+match: the app shows its rate to two decimals of a percent, so a smaller gap \
+cannot be seen, and both solvers are far more precise than that.
+
+To check: pass `calculate` the `flows` (`day` and `amount`) and one more flow, \
+`terminal.day` with `terminal.value` (positive). Say the rates match when \
+the recomputed `percent` and `stated.percent` differ by less than \
+`tolerance`, and give the gap otherwise. An unknown account is refused with \
+the accounts' names.\
 """
 
 
@@ -318,6 +356,46 @@ class Flow(TypedDict):
     amount: float
 
 
+class ExternalFlow(TypedDict):
+    day: date
+    amount: float
+    kind: Literal['deposit', 'withdrawal', 'grant']
+    account: str
+
+
+class StatedRate(TypedDict):
+    day: Optional[date]
+    xirr: Optional[float]
+    percent: Optional[float]
+
+
+class TerminalLine(TypedDict):
+    account: str
+    symbol: str
+    quantity: float
+    close_day: Optional[date]
+    price_native: Optional[float]
+    currency: Optional[str]
+    fx_rate: Optional[float]
+    price_converted: Optional[float]
+
+
+class Terminal(TypedDict):
+    day: date
+    value: float
+    cash_balance: float
+    lines: List[TerminalLine]
+
+
+class FigureInputs(TypedDict):
+    account: Optional[str]
+    label: Optional[str]
+    stated: StatedRate
+    flows: List[ExternalFlow]
+    terminal: Terminal
+    tolerance: float
+
+
 class Calculation(TypedDict):
     operation: Literal['arithmetic', 'xirr']
     value: Optional[float]
@@ -327,6 +405,7 @@ class Calculation(TypedDict):
 
 
 _SHAPE = TypeAdapter(SystemStatus)
+_INPUTS_SHAPE = TypeAdapter(FigureInputs)
 
 #: The store's half, when the store could not answer: unknown, not empty.
 _UNREAD = {'references': [], 'advisories': None, 'installation_facts': None,
@@ -647,6 +726,31 @@ def build_toolset(runtime, checker=None):
                 'tolerance': agent_calculator.XIRR_TOLERANCE,
                 'reason': why or None}
 
+    def get_figure_inputs(account: Optional[str] = None) -> FigureInputs:
+        """What the money-weighted return rests on, read apart from the
+        engine (:mod:`figure_inputs`), held to its published shape. A store
+        fault reaches the model in words; an unknown account is a retry that
+        names the accounts."""
+        today = datetime.now(timezone.utc).date()
+        try:
+            if runtime.store is None:
+                raise store_module.StoreUnavailable(
+                    'the store is not open in this process')
+            answer = figure_inputs.read(runtime.store.reader(), account, today)
+        except figure_inputs.UnknownAccount as exc:
+            raise ModelRetry(str(exc)) from exc
+        except (store_module.StoreUnavailable, duckdb.Error) as exc:
+            raise ToolFailed(
+                f"the store could not answer, so the inputs of the "
+                f"money-weighted return are unknown here: {exc}") from exc
+        try:
+            _INPUTS_SHAPE.validate_python(answer)
+        except ValidationError as exc:
+            raise ModelRetry(
+                f"this answer does not match the shape the tool publishes, "
+                f"so it is withheld rather than served wrong: {exc}") from exc
+        return answer
+
     toolset = FunctionToolset()
     toolset.add_function(
         get_system_status, description=GET_SYSTEM_STATUS_DESCRIPTION)
@@ -656,4 +760,6 @@ def build_toolset(runtime, checker=None):
     toolset.add_function(
         draft_bug_report, description=DRAFT_BUG_REPORT_DESCRIPTION)
     toolset.add_function(calculate, description=CALCULATE_DESCRIPTION)
+    toolset.add_function(
+        get_figure_inputs, description=GET_FIGURE_INPUTS_DESCRIPTION)
     return toolset
