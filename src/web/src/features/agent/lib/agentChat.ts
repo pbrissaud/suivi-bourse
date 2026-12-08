@@ -70,6 +70,7 @@ const TOOL_SENTENCES: Record<string, MessageKey> = {
   read_logs: 'agent.tool.read_logs',
   web_search: 'agent.tool.web_search',
   draft_bug_report: 'agent.tool.draft_bug_report',
+  calculate: 'agent.tool.calculate',
 }
 
 /** The sentence a tool call is shown as; a tool this list does not know is named. */
