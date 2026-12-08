@@ -2,7 +2,8 @@
 journal, secrets masked (#1627), a setting proposed for the owner to
 confirm (#1628, #1629), a bug report drafted for the owner to file
 (#1630), a calculator kept apart from the app's engine (#1742), and the
-raw inputs behind the money-weighted return, for it to check (#1743).
+raw inputs behind the money-weighted return, for it to check (#1743), and
+the stored closes set against the market's official close (#1745).
 
 Served to the owner's built-in agent only, through :func:`agent.build_agent`.
 Nothing here is registered on the ``/mcp`` server: a client the owner connects
@@ -18,6 +19,7 @@ from application import accounts
 from application import advisories
 from application import agent_calculator
 from application import bug_report
+from application import close_check
 from application import figure_inputs
 from application import installation_facts
 from application import instants
@@ -202,6 +204,31 @@ To check: pass `calculate` the `flows` (`day` and `amount`) and one more flow, \
 the recomputed `percent` and `stated.percent` differ by less than \
 `tolerance`, and give the gap otherwise. An unknown account is refused with \
 the accounts' names.\
+"""
+
+
+CHECK_CLOSES_DESCRIPTION = f"""\
+Set the closes the app stored for one security against the market's \
+official daily close, day by day, to say whether a stored close is wrong. \
+Reads the store and asks the market; writes nothing and repairs nothing.
+
+- `symbol`: a security the ledger names or a comparison fund the owner \
+follows. Any other is refused, with the ones that can be checked.
+- `from_day`, `to_day`: the window, both days included, at most \
+{close_check.WINDOW_DAYS} days, ending yesterday at the latest. A wider or \
+later window is refused: split it.
+
+`rows` has one row per day either side has a close: `stored_native` (in \
+`currency`, as the market printed it), with the `fx_rate` and the \
+`stored_converted` price the app values the line at, `market_native` the \
+market's official close that day, and `gap_pct` the stored close's gap to \
+it, in percent. `gaps` lists the days to report, each with its `symbol` and \
+`day`: `differs` (the gap is above `tolerance_pct`, \
+{close_check.TOLERANCE_PCT} %), `not_stored` (the market printed a close \
+the store does not hold) or `not_on_market` (the store holds a close the \
+market did not print). An empty `gaps` means every stored close of the \
+window matches the market. A market that cannot be asked fails the call in \
+words: that is unknown, never "no gap".\
 """
 
 
@@ -404,8 +431,35 @@ class Calculation(TypedDict):
     reason: Optional[str]
 
 
+class CheckedDay(TypedDict):
+    day: date
+    stored_native: Optional[float]
+    fx_rate: Optional[float]
+    stored_converted: Optional[float]
+    market_native: Optional[float]
+    gap_pct: Optional[float]
+
+
+class CloseGap(TypedDict):
+    symbol: str
+    day: date
+    kind: Literal['differs', 'not_stored', 'not_on_market']
+    gap_pct: Optional[float]
+
+
+class CloseCheck(TypedDict):
+    symbol: str
+    currency: Optional[str]
+    from_day: date
+    to_day: date
+    tolerance_pct: float
+    rows: List[CheckedDay]
+    gaps: List[CloseGap]
+
+
 _SHAPE = TypeAdapter(SystemStatus)
 _INPUTS_SHAPE = TypeAdapter(FigureInputs)
+_CLOSES_SHAPE = TypeAdapter(CloseCheck)
 
 #: The store's half, when the store could not answer: unknown, not empty.
 _UNREAD = {'references': [], 'advisories': None, 'installation_facts': None,
@@ -751,6 +805,35 @@ def build_toolset(runtime, checker=None):
                 f"so it is withheld rather than served wrong: {exc}") from exc
         return answer
 
+    def check_closes(symbol: str, from_day: date,
+                     to_day: date) -> CloseCheck:
+        """The stored closes against the market's (:mod:`close_check`), held
+        to the published shape. A symbol or a window it does not take is a
+        refusal, checked before the market is asked; a market or a store
+        that cannot answer fails in words, never as an empty ``gaps``."""
+        today = datetime.now(timezone.utc).date()
+        try:
+            if runtime.store is None:
+                raise store_module.StoreUnavailable(
+                    'the store is not open in this process')
+            answer = close_check.check(
+                runtime.store.reader(), symbol, from_day, to_day, today)
+        except close_check.Refused as exc:
+            raise ToolFailed(refusal('check', f'{exc}.')) from exc
+        except close_check.MarketUnanswered as exc:
+            raise ToolFailed(str(exc)) from exc
+        except (store_module.StoreUnavailable, duckdb.Error) as exc:
+            raise ToolFailed(
+                f"the store could not answer, so the stored closes are "
+                f"unknown here and nothing is compared: {exc}") from exc
+        try:
+            _CLOSES_SHAPE.validate_python(answer)
+        except ValidationError as exc:
+            raise ModelRetry(
+                f"this answer does not match the shape the tool publishes, "
+                f"so it is withheld rather than served wrong: {exc}") from exc
+        return answer
+
     toolset = FunctionToolset()
     toolset.add_function(
         get_system_status, description=GET_SYSTEM_STATUS_DESCRIPTION)
@@ -762,4 +845,5 @@ def build_toolset(runtime, checker=None):
     toolset.add_function(calculate, description=CALCULATE_DESCRIPTION)
     toolset.add_function(
         get_figure_inputs, description=GET_FIGURE_INPUTS_DESCRIPTION)
+    toolset.add_function(check_closes, description=CHECK_CLOSES_DESCRIPTION)
     return toolset

@@ -662,3 +662,214 @@ def test_a_store_that_cannot_answer_says_so_in_words(tmp_path):
     said = _inputs_call(runtime, {}).model_response_str()
 
     assert 'the inputs of the money-weighted return are unknown here' in said
+
+
+# --- check_closes (#1745) -----------------------------------------------------
+
+#: A week of sessions, the store's and the market's, in euros.
+WEEK = [date(2026, 6, 15 + offset) for offset in range(5)]
+OFFICIAL = dict(zip(WEEK, (560.0, 562.5, 558.1, 570.24, 575.0)))
+#: The day the fixture stores the pre-auction price, not the close.
+WRONG_DAY = date(2026, 6, 17)
+CHECKED_ON = date(2026, 6, 22)
+
+
+class _Daily:
+    """Yahoo's daily bars of a Paris security, stamped at the exchange's
+    midnight; remembers how it was asked."""
+
+    def __init__(self, closes, fails=False):
+        import pandas as pd
+        self.closes, self.fails, self.asked = closes, fails, []
+        self.splits = pd.Series(dtype=float)
+
+    def history(self, **kwargs):
+        import pandas as pd
+        from zoneinfo import ZoneInfo
+        self.asked.append(kwargs)
+        if self.fails:
+            raise RuntimeError('yahoo is down')
+        paris = ZoneInfo('Europe/Paris')
+        index = [pd.Timestamp(datetime.combine(day, datetime.min.time()),
+                              tz=paris) for day in self.closes]
+        return pd.DataFrame({'Close': list(self.closes.values())},
+                            index=pd.DatetimeIndex(index))
+
+
+def stored_week(tmp_path, wrong=True):
+    """A ledger holding CW8.PA, its closes of :data:`WEEK` stored, one of them
+    the pre-auction price when ``wrong``; and a followed fund nobody holds."""
+    runtime, opened = build_runtime(tmp_path)
+    accounts_module.create_account(opened, 'cto')
+    entries.create_many(opened, [
+        Event(date(2026, 6, 1), EventType.DEPOSIT, account='cto',
+              amount=10000.0),
+        Event(date(2026, 6, 2), EventType.BUY, FUND, 'MSCI World',
+              quantity=10, unit_price=550.0, account='cto')])
+    settings.save(opened, {'benchmark_symbols': ['C40.PA']})
+    for day, close in OFFICIAL.items():
+        stored = close - 0.83 if wrong and day == WRONG_DAY else close
+        scenarios._close(opened, FUND, day, stored)
+    runtime.config_manager.reload()
+    return runtime, opened
+
+
+@pytest.fixture
+def market_answers(monkeypatch):
+    """The market edge, its ticker swapped for :class:`_Daily`."""
+    from application import market
+
+    def answer(closes, fails=False):
+        ticker = _Daily(closes, fails)
+        monkeypatch.setattr(market.yf, 'Ticker', lambda symbol: ticker)
+        return ticker
+    return answer
+
+
+def test_a_wrong_stored_close_is_reported_by_its_day_and_symbol(
+        tmp_path, market_answers):
+    from application import close_check
+    _, opened = stored_week(tmp_path)
+    ticker = market_answers(OFFICIAL)
+
+    checked = close_check.check(opened.reader(), 'cw8.pa', WEEK[0], WEEK[-1],
+                                CHECKED_ON)
+
+    agent_diagnostics._CLOSES_SHAPE.validate_python(checked)
+    gap, = checked['gaps']
+    assert (gap['symbol'], gap['day'], gap['kind']) == (
+        FUND, WRONG_DAY, 'differs')
+    assert gap['gap_pct'] == pytest.approx(-0.83 / 558.1 * 100)
+    assert [row['day'] for row in checked['rows']] == WEEK
+    row = next(row for row in checked['rows'] if row['day'] == WRONG_DAY)
+    assert (row['stored_native'], row['market_native']) == (
+        pytest.approx(557.27), 558.1)
+    assert row['fx_rate'] == 1.0 and checked['currency'] == 'EUR'
+    # Daily bars, as printed: never the adjusted close.
+    asked, = ticker.asked
+    assert asked['interval'] == '1d' and asked['auto_adjust'] is False
+
+
+def test_equal_closes_report_no_gap_and_nothing_is_written(
+        tmp_path, market_answers):
+    from application import close_check
+    _, opened = stored_week(tmp_path, wrong=False)
+    market_answers(OFFICIAL)
+    before = list(opened.query('SELECT * FROM price_point ORDER BY ts'))
+
+    checked = close_check.check(opened.reader(), FUND, WEEK[0], WEEK[-1],
+                                CHECKED_ON)
+
+    assert checked['gaps'] == []
+    assert all(row['gap_pct'] == 0 for row in checked['rows'])
+    assert list(opened.query('SELECT * FROM price_point ORDER BY ts')) == \
+        before
+
+
+def test_a_day_only_one_side_has_is_a_gap(tmp_path, market_answers):
+    from application import close_check
+    _, opened = stored_week(tmp_path, wrong=False)
+    opened.execute('DELETE FROM price_point WHERE CAST(ts AS DATE) = ?',
+                   [WEEK[1]])
+    market_answers({day: close for day, close in OFFICIAL.items()
+                    if day != WEEK[3]})
+
+    checked = close_check.check(opened.reader(), FUND, WEEK[0], WEEK[-1],
+                                CHECKED_ON)
+
+    assert [(gap['day'], gap['kind']) for gap in checked['gaps']] == [
+        (WEEK[1], 'not_stored'), (WEEK[3], 'not_on_market')]
+
+
+def test_a_followed_fund_nobody_holds_can_be_checked(tmp_path, market_answers):
+    from application import close_check
+    _, opened = stored_week(tmp_path)
+    market_answers({})
+
+    checked = close_check.check(opened.reader(), 'C40.PA', WEEK[0], WEEK[-1],
+                                CHECKED_ON)
+
+    assert checked['symbol'] == 'C40.PA' and checked['rows'] == []
+
+
+def _closes_call(runtime, args):
+    """What the agent reads back from one ``check_closes`` call."""
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+    from pydantic_ai.messages import RetryPromptPart, ToolReturnPart
+    from pydantic_ai.models.function import FunctionModel
+
+    def respond(messages, info):
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart('check_closes', args)])
+        return ModelResponse(parts=[TextPart('done')])
+    assistant = agent.build_agent(
+        FunctionModel(respond), mcp_server.build_server(runtime),
+        agent_diagnostics.build_toolset(runtime), thinking='low')
+    result = asyncio.run(assistant.run('Are my stored closes right?'))
+    answer, = [part for message in result.all_messages()
+               for part in message.parts
+               if isinstance(part, (ToolReturnPart, RetryPromptPart))]
+    return answer
+
+
+WEEK_ARGS = {'symbol': FUND, 'from_day': WEEK[0].isoformat(),
+             'to_day': WEEK[-1].isoformat()}
+
+
+def test_the_agent_gets_the_gaps_in_their_published_shape(
+        tmp_path, market_answers):
+    runtime, _ = stored_week(tmp_path)
+    market_answers(OFFICIAL)
+
+    answer = _closes_call(runtime, WEEK_ARGS)
+
+    assert [(gap['symbol'], gap['day']) for gap in answer.content['gaps']] == \
+        [(FUND, WRONG_DAY)]
+
+
+@pytest.mark.parametrize('args, said', [
+    ({**WEEK_ARGS, 'symbol': 'TSLA'},
+     "this check is refused: 'TSLA' is neither in the ledger nor a followed "
+     "comparison fund; the symbols that can be checked are: C40.PA, CW8.PA."),
+    ({**WEEK_ARGS, 'from_day': '2026-05-01'},
+     'this check is refused: the window spans 50 days, and a check covers 31 '
+     'at most: split it.'),
+    ({**WEEK_ARGS, 'to_day': '2999-01-01', 'from_day': '2998-12-30'},
+     'this check is refused: the window must end yesterday'),
+    ({**WEEK_ARGS, 'from_day': '2026-06-20'},
+     'this check is refused: the window starts (2026-06-20) after it ends'),
+])
+def test_an_unknown_symbol_or_a_window_past_the_cap_is_refused_unasked(
+        tmp_path, market_answers, args, said):
+    """Refused before the market is asked, in the words the page draws as
+    *refused* (#1719)."""
+    runtime, _ = stored_week(tmp_path)
+    ticker = market_answers(OFFICIAL)
+
+    answer = _closes_call(runtime, args)
+
+    assert said in answer.model_response_str()
+    assert ticker.asked == []
+
+
+def test_a_market_that_fails_is_a_failure_not_a_no_gap(
+        tmp_path, market_answers):
+    runtime, _ = stored_week(tmp_path)
+    market_answers(OFFICIAL, fails=True)
+
+    said = _closes_call(runtime, WEEK_ARGS).model_response_str()
+
+    assert 'the market could not be asked for the closes of CW8.PA' in said
+    assert 'the closes are unknown here, not matching' in said
+    assert 'refused' not in said
+
+
+def test_a_market_that_answers_nothing_is_a_failure_too(
+        tmp_path, market_answers):
+    runtime, _ = stored_week(tmp_path)
+    market_answers({})
+
+    said = _closes_call(runtime, WEEK_ARGS).model_response_str()
+
+    assert 'the market answered no close for CW8.PA' in said
+    assert 'while the store holds 5' in said

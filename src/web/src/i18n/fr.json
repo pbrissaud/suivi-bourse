@@ -921,6 +921,7 @@
   "agent.tool.draft_bug_report": "Rédaction d’un rapport de bug.",
   "agent.tool.calculate": "Calcul d’un chiffre.",
   "agent.tool.get_figure_inputs": "Lecture de ce qui compose le rendement.",
+  "agent.tool.check_closes": "Comparaison des cours de clôture stockés avec le marché.",
   "agent.profile": "Votre profil",
   "agent.profile.all": "Tout votre profil",
   "agent.profile.more": "{count, plural, one {# autre} other {# autres}}",
