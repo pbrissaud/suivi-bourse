@@ -118,6 +118,14 @@ def test_the_prompt_says_how_to_check_the_money_weighted_return():
     assert 'within the stated tolerance, or give the gap' in agent.SYSTEM_PROMPT
 
 
+def test_the_prompt_says_to_check_the_closes_behind_a_doubt():
+    """#1745: a check that does not match, or a doubted price, goes to the
+    market's closes, and the answer names the day and the symbol."""
+    assert 'compare the closes involved with `check_closes`' in \
+        agent.SYSTEM_PROMPT
+    assert 'name the day and the symbol of any gap' in agent.SYSTEM_PROMPT
+
+
 def test_the_prompt_says_the_agent_computes_only_through_the_calculator():
     """#1742: the rule was « you never compute »; a check needs a calculator,
     and only that one."""
@@ -363,9 +371,13 @@ def test_the_prompt_changed_by_one_clause_only():
     language rule, which yields to the owner's text, and #1740 stretches it to
     a sentence before a tool call, and #1742 lets the agent compute through
     `calculate` only, and #1743 adds the check of the money-weighted return,
-    and not a byte more."""
+    and #1745 the check of the closes, and not a byte more."""
     import hashlib
     before = agent.SYSTEM_PROMPT.replace(
+        "When a check does not match, or the owner doubts a price, compare the "
+        "closes involved with `check_closes` and name the day and the symbol of "
+        "any gap. ",
+        "").replace(
         "When the owner asks whether their money-weighted return is right, for "
         "the portfolio or an account, read `get_figure_inputs`, list the flows "
         "it gives (day and amount) and the value held on its day, recompute the "
@@ -404,7 +416,8 @@ def test_the_agent_gets_the_system_status_and_mcp_does_not(tmp_path):
     sent = [tool['name'] for tool in first['tools']]
     served = [tool.name for tool in listed(runtime)]
     for own in ('get_system_status', 'propose_setting', 'read_logs',
-                'draft_bug_report', 'calculate', 'get_figure_inputs'):
+                'draft_bug_report', 'calculate', 'get_figure_inputs',
+                'check_closes'):
         assert own in sent
         assert own not in served
     assert set(served) < set(sent)

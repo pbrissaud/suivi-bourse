@@ -62,6 +62,9 @@ SYSTEM_PROMPT = (
     "it gives (day and amount) and the value held on its day, recompute the "
     "rate with `calculate` over those flows and that value, then say it "
     "matches the app's rate within the stated tolerance, or give the gap. "
+    "When a check does not match, or the owner doubts a price, compare the "
+    "closes involved with `check_closes` and name the day and the symbol of "
+    "any gap. "
     "When the user asks whether anything is wrong with the app, "
     "or why a price, a history or a figure is empty or late, read "
     "`get_system_status` and answer from it. When the status does not "
@@ -719,7 +722,8 @@ def build_agent(model, mcp, own_tools, web_tools=None, *, thinking: str,
     it is registered on ``/mcp`` (#1625, #1627, #1628, #1630), nor is
     ``calculate``, the calculator kept apart from the app's engine so the
     agent can check a figure the app states (#1742), nor
-    ``get_figure_inputs``, what the money-weighted return rests on (#1743).
+    ``get_figure_inputs``, what the money-weighted return rests on (#1743),
+    nor ``check_closes``, the stored closes against the market's (#1745).
     ``web_tools`` (:func:`web_search.build_toolset`) is
     ``web_search``, for this agent only too; ``None`` while no SearXNG is set,
     and then the tool is not in the agent's toolset at all (#1623).
