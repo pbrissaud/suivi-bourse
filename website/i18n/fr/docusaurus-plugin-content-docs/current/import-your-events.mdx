@@ -130,24 +130,94 @@ Voir [Supprimer des événements](./ledger.mdx#delete).
 
 ## Depuis un script {#script}
 
-Avec un jeton d’accès qui ouvre `/api`, un script peut importer un fichier. Voir
-[Sécuriser l’accès](./secure-access.mdx).
+Avec un jeton d’accès qui ouvre `/api`, un script peut importer vos relevés.
+Voir [Sécuriser l’accès](./secure-access.mdx). Il faut deux appels : un
+**aperçu** qui lit les fichiers sans rien écrire, puis une **validation**
+(*commit*) qui écrit ce que l’aperçu a lu. Les commandes ci-dessous demandent
+`curl` et `jq`.
+
+### Aperçu {#script-preview}
+
+Envoyez tous les relevés en un appel, une partie `-F 'file=@…'` par fichier.
+Sans `account_id`, les comptes que nomment les fichiers sont lus comme s’ils
+existaient : c’est la validation qui les déclare.
 
 ```bash
-# Aperçu : compter ce qui serait écrit, sans rien écrire
-curl -H "Authorization: Bearer $TOKEN" \
-  -F 'file=@events.csv' \
-  'http://localhost:8080/api/events/import?dry_run=1'
+URL=http://localhost:8080
 
-# Import
-curl -H "Authorization: Bearer $TOKEN" \
-  -F 'file=@events.csv' \
-  http://localhost:8080/api/events/import
+curl -sf -H "Authorization: Bearer $TOKEN" \
+  -F 'file=@pea.csv' -F 'file=@cto.csv' \
+  "$URL/api/events/import/preview" > preview.json
+
+jq '{counts, accounts, blocking}' preview.json
+PREVIEW=$(jq -r .token preview.json)
 ```
 
-Cette route est plus stricte que la page d’import. Elle exige les noms de
-colonne de l’exemple et les dates au format `YYYY-MM-DD`, et refuse le fichier
-à la première ligne fautive.
+Un script lit ces membres de la réponse :
 
-Vous pouvez envoyer plusieurs fichiers en un appel avec plusieurs parties
-`-F 'file=@…'`. Les lignes déjà présentes dans votre grand livre sont ignorées.
+- `token` : ce que la validation renvoie.
+- `counts` : combien de lignes sont `new`, `duplicate`, `unknown_security` et
+  `unreadable`.
+- `accounts` : une entrée par compte que nomment les fichiers, avec son `name`,
+  les `files` où il apparaît, ses `rows`, et `declared`, à `true` quand un
+  compte de cet identifiant existe déjà.
+- `blocking` : ce qui refuserait l’écriture, par exemple la vente de plus de
+  titres que le compte n’en détient.
+
+Rien n’est écrit.
+
+### Validation {#script-commit}
+
+Renvoyez le `token` en JSON. `create` déclare chaque compte que nomment les
+fichiers et qui n’existe pas encore. Quand un nom dans un fichier n’est pas un
+identifiant de compte (il contient une espace, par exemple), `route` envoie ses
+lignes au compte que vous indiquez. `skip` liste les statuts que vous acceptez
+de laisser de côté.
+
+```bash
+jq -n --arg token "$PREVIEW" '{
+  token: $token,
+  create: [
+    {id: "pea", label: "PEA", opened_on: "2026-01-05"},
+    {id: "cto", label: "CTO"}
+  ],
+  route: [{name: "PEA Boursorama", to: "pea"}],
+  skip: ["unreadable"]
+}' | curl -sf -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d @- \
+  "$URL/api/events/import/commit"
+```
+
+Ici `pea.csv` nomme son compte `PEA Boursorama` et `cto.csv` le nomme `cto`. La
+réponse dit combien de lignes ont été écrites et quels comptes ont été créés :
+
+```json
+{"imported": 5, "duplicate": 0, "unknown_security": 0, "unreadable": 0,
+ "accounts_created": ["pea", "cto"]}
+```
+
+Chaque compte de `create` prend un `id`, et en option un `label`, un
+`taxation_model_id` et une date `opened_on`. Il doit recevoir des lignes, et ne
+doit pas exister déjà : pour importer dans un compte existant, laissez-le hors
+de `create`.
+
+### Quand la validation est refusée {#script-refused}
+
+- **Le jeton a expiré.** Un aperçu est gardé une heure, en mémoire, et il est
+  perdu au redémarrage de l’application. La validation répond alors `404` :
+  refaites l’aperçu.
+- **`blocking` n’était pas vide.** La validation est refusée et n’écrit rien,
+  avec `409` quand une vente dépasse ce que le compte détient. Corrigez les fichiers, ou le grand livre, et refaites l’aperçu.
+- **Il reste un statut.** Une ligne qui n’est ni `new`, ni `duplicate`, ni dans
+  `skip` fait refuser toute la validation avec `422`, et rien n’est écrit.
+
+Les lignes déjà présentes dans votre grand livre ne sont pas écrites deux fois :
+elles sont ignorées et comptées en `duplicate`.
+
+### Déprécié : l’import en un appel {#script-deprecated}
+
+L’appel unique `POST /api/events/import` (avec `?dry_run=1` pour un aperçu)
+fonctionne encore en 5.5, mais il est déprécié : chacune de ses réponses porte
+un en-tête `Deprecation` et un `Link` vers cette section. Il sera supprimé dans
+une prochaine version. Remplacez-le par les appels d’aperçu et de validation
+ci-dessus.

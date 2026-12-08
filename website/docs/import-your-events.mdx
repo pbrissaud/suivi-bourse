@@ -127,23 +127,89 @@ account and period of the file, tick the events and delete them. See
 
 ## From a script {#script}
 
-With an access token that opens `/api`, a script can import a file. See
-[Secure access](./secure-access.mdx).
+With an access token that opens `/api`, a script can import your statements. See
+[Secure access](./secure-access.mdx). It takes two calls: a **preview** that
+reads the files and writes nothing, then a **commit** that writes what the
+preview read. The commands below need `curl` and `jq`.
+
+### Preview {#script-preview}
+
+Send every statement in one call, one `-F 'file=@…'` part each. Without
+`account_id`, the accounts the files name are read as if they existed: the
+commit declares them.
 
 ```bash
-# Preview: count what would be written, write nothing
-curl -H "Authorization: Bearer $TOKEN" \
-  -F 'file=@events.csv' \
-  'http://localhost:8080/api/events/import?dry_run=1'
+URL=http://localhost:8080
 
-# Import
-curl -H "Authorization: Bearer $TOKEN" \
-  -F 'file=@events.csv' \
-  http://localhost:8080/api/events/import
+curl -sf -H "Authorization: Bearer $TOKEN" \
+  -F 'file=@pea.csv' -F 'file=@cto.csv' \
+  "$URL/api/events/import/preview" > preview.json
+
+jq '{counts, accounts, blocking}' preview.json
+PREVIEW=$(jq -r .token preview.json)
 ```
 
-This route is stricter than the import page. It needs the column names of the
-sample and dates as `YYYY-MM-DD`, and refuses the file at the first bad line.
+A script reads these members of the answer:
 
-You can send several files in one call with several `-F 'file=@…'` parts.
-Lines already in your ledger are skipped.
+- `token`: what the commit takes back.
+- `counts`: how many lines are `new`, `duplicate`, `unknown_security` and
+  `unreadable`.
+- `accounts`: one entry per account the files name, with its `name`, the
+  `files` it appears in, its `rows`, and `declared`, `true` when an account
+  with that id already exists.
+- `blocking`: what would refuse the write, such as a sale of more shares than
+  the account holds.
+
+Nothing is written.
+
+### Commit {#script-commit}
+
+Post the `token` back as JSON. `create` declares each account the files name
+that does not exist yet. Where a name in a file is not an account id (a space,
+say), `route` sends its lines to the account you name. `skip` lists the
+statuses you agree to leave out.
+
+```bash
+jq -n --arg token "$PREVIEW" '{
+  token: $token,
+  create: [
+    {id: "pea", label: "PEA", opened_on: "2026-01-05"},
+    {id: "cto", label: "CTO"}
+  ],
+  route: [{name: "PEA Boursorama", to: "pea"}],
+  skip: ["unreadable"]
+}' | curl -sf -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d @- \
+  "$URL/api/events/import/commit"
+```
+
+Here `pea.csv` names its account `PEA Boursorama` and `cto.csv` names it `cto`.
+The answer says how many lines were written and which accounts were created:
+
+```json
+{"imported": 5, "duplicate": 0, "unknown_security": 0, "unreadable": 0,
+ "accounts_created": ["pea", "cto"]}
+```
+
+Each account of `create` takes an `id`, and optionally a `label`, a
+`taxation_model_id` and an `opened_on` date. It must receive lines, and must
+not exist yet: to import into an existing account, leave it out of `create`.
+
+### When the commit is refused {#script-refused}
+
+- **The token expired.** A preview is kept for one hour, in memory, and is lost
+  when the app restarts. The commit then answers `404`: send the preview again.
+- **`blocking` was not empty.** The commit is refused and writes nothing,
+  with `409` when a sale exceeds what the account holds. Fix the files, or the ledger, and preview again.
+- **A status is left over.** A line that is neither `new`, `duplicate` nor in
+  `skip` refuses the whole commit with `422`, and nothing is written.
+
+Lines already in your ledger are not written twice: they are skipped and
+counted as `duplicate`.
+
+### Deprecated: the one-shot import {#script-deprecated}
+
+The single call `POST /api/events/import` (with `?dry_run=1` for a preview)
+still works in 5.5, but it is deprecated: each of its answers carries a
+`Deprecation` header and a `Link` to this section. It will be removed in a
+later release. Replace it with the preview and commit calls above.
