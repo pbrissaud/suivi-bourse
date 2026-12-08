@@ -566,11 +566,24 @@ dialog, the notifications popover, a picker) are `background` with a 1 px `borde
   Nouveaux · Déjà présents · Illisibles, filters « Importer dans PEA » and the format;
   the ledger's columns plus an *Issue* column (« Nouveau » muted, « Déjà présent · même
   ISIN, date, quantité, prix », « ⚠ Titre inconnu » with an outline « Associer »).
-- **First run:** four centred steps (520 px, « n sur 4 » in mono): the currency (a select,
-  « Ne se change plus ensuite. »), the tax models of a country as checkboxes (« Écrire mon
-  propre modèle » as a link), the first account (Identifiant, Libellé · facultatif, Modèle
-  d'imposition), then three ruled doors: Importer un relevé (CSV ou Excel) · Saisir à la
-  main · Plus tard. One filled « Continuer », « ← Retour » as text.
+- **First run:** three steps and an arrival, starting from the reader's statements. The
+  ground is `muted`; on it, the Mark and « SuiviBourse », the language selector and
+  « n sur 3 » in mono, then three 3 px progress strokes (`foreground` up to the current step,
+  `border` after). The step sits in a `card` (1 px `border`, radius 14, padding 40, 680 px),
+  title 32/38/600, fixed, no subtitle. 1 · « Votre pays, votre devise. »: Pays and Devise
+  side by side, « La devise ne se change plus ensuite. ». 2 · « Votre historique. »: a
+  dashed drop zone for one or several relevés, « ← Retour » and « Plus tard »; once read,
+  « {n} événements lus. », one ruled row per file (its account, count and period, each
+  line left out and why, a `blocking` refusal in `destructive`, « ⚠ Titre inconnu » with an
+  outline « Associer »), « Ajouter un relevé », totals per event type, and « Voir chaque
+  ligne », which opens a 460 px sheet over the step. 3 · « Vos comptes. »: one block per
+  account read (Libellé · facultatif, Ouvert le marked « 1ᵉʳ événement », Modèle
+  d'imposition with its rule, the Identifiant folded into « Identifiant `pea-bourso` ·
+  Modifier »), the same block as the import page's « Nouveau compte »; one filled
+  « Importer N événements ». Arrival « C'est en place. » (no stroke): ruled rows Grand
+  livre, Cours, Code d'accès, Fonds de comparaison, then « Ouvrir le tableau de bord ».
+  Under 768 px there is no card: the step sits on the ground. Mockups: Design canvas, page
+  *Onboarding (5.5)*.
 - **PIN screen:** centred, six 44 × 52 slots (`input` border, dot when filled), one line
   under them: « Code d'accès », « Code incorrect · dernier essai » (`destructive` borders),
   « Trop d'essais · réessayez dans 4:52 » with the reset command in a mono block. No plane,
@@ -679,3 +692,4 @@ refused write shows a `Refusal` beside its button and keeps what was typed.
 | 2026-11-08 | Four personas reviewed the refonte; eight changes applied | Théo (first PEA), Hélène (multi-wrapper, spreadsheet), Mehdi (homelab SRE), Claire (monthly reader). Common findings: several totals and gains that did not reconcile, a « −837,20 € » hero read as a loss, jargon without a net, contradictory tax rates in the mockups, no reassurance before a write, technical alerts in the bell. Applied: *Référence* becomes *Comparaison* with a sentence hero; the dashboard gains the variation over the period, the cash and « Net si tout vendu »; one official gain (the dashboard's) and labelled bases elsewhere; « prix moyen d'achat », periods in words, « Ajouter un compte »; the effect line in the event sheet; the import names its account, its matching criterion and offers « Associer »; the bell speaks French and keeps the technical state in Système; a *Notifications* section in Réglages; mock data aligned (prices of 6 Nov. 2026, PS 18,6 %, CTO 31,4 %). Report: `claude/personas-retours-refonte.md`. |
 | 2026-11-09 | Staging feedback, first pass | The owner's staging walk: Réglages and the Thème preview take the full width (the 1 040 px cap goes); the palette loses the « G puis X » shortcuts and « Revoir la mise en route » and gains an icon per entry; « Se déconnecter » becomes « Verrouiller »; the PIN is set with the same six cells as the lock screen; no password-manager suggestion outside the unlock; the broker import profiles go (written without real statements), only the app's own layout is read, each row keeping its own account. |
 | 2026-11-10 | Unslop pass over the refonte (polish) | The audit found the Relevé direction sound and the craft uneven. Figures: a `Figure words` face lays Geist over the mono's separators and lowercase letters (the decimal comma took a digit cell, months read like a terminal), `word-spacing` goes; the IRR and the monthly average become figures in their sentence. Colour: the gain's share of the bar under a value is `gain`, not `chart-1` blue; the Comparaison's gap curve and band are `muted-foreground` and `muted` at full opacity, as #1282 said. Layout: a chart in flight is a `muted` plane, sections side by side keep their own height, the agent's empty state is centred. Copy: « Rechercher » in the header, no « à minuit UTC », the Comparaison's accounts by their libellé. |
+| 2026-12-08 | The first run starts from the statements and sits in a card (#1643, #1646) | The walk reads the accounts from the relevés instead of asking for tax models and a first account, so it shrinks to three steps (pays et devise, historique, comptes) and an arrival. Of three layouts drawn, the owner found the centred column on the ground « plat » and the side panel heavy for what it said, and chose the step in a `card` on a `muted` ground with progress strokes, which the *Card* rule already allowed for a first-run step. Supersedes the first-run half of the 2026-11-08 « A compte has no type » row. |
