@@ -577,9 +577,8 @@ def preview_import():
         # securities are quoted elsewhere than in the base, so the owner says
         # what the amounts are in (#1261). Only what would be written is asked.
         found = import_currency.survey(
-            opened, [row.event for row in rows
-                     if row.status == import_preview.NEW and row.event
-                     and row.file in unstated], base)
+            opened, [row.event for row in rows if row.event and all((
+                row.status == import_preview.NEW, row.file in unstated))], base)
         foreign, unverified = found.lines, found.unverified
     blocking = import_preview.blocking(
         opened, rows, [reading.filename for reading in readings])
@@ -802,9 +801,8 @@ def commit_import():
                 rows = import_preview.judge(
                     opened, held.account_id, held.readings, associate,
                     unknown, targets=targets)
-                left = [row for row in rows if row.status not in skip
-                        and row.status not in (import_preview.NEW,
-                                               import_preview.DUPLICATE)]
+                kept = skip | {import_preview.NEW, import_preview.DUPLICATE}
+                left = [row for row in rows if row.status not in kept]
                 if left:
                     statuses = sorted({row.status for row in left})
                     raise _CommitRefused(
