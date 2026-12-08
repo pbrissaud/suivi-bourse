@@ -89,8 +89,9 @@ Anyone who reaches the port reaches the whole app. Three risks remain:
   hashes of the code and the tokens. No route serves the store file, and a key
   or channel secret leaves the server as its last four characters only.
 - **Uploaded files are not kept.** A `.csv` or `.xlsx` sent to
-  `POST /api/events/import` is read once and dropped. Uploads over 8 MiB are
-  refused with `413`.
+  `POST /api/events/import/preview` (or to the deprecated one-shot
+  `POST /api/events/import`, which `preview` then `commit` replace) is read
+  once and dropped. Uploads over 8 MiB are refused with `413`.
 
 ## Reporting a vulnerability
 

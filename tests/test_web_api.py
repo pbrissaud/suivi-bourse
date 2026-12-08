@@ -6680,3 +6680,98 @@ def test_the_net_if_sold_is_the_sum_of_the_accounts_to_the_cent():
 
     # 16 101,02 + 6 524,79: the accounts' own figures, not 22 625,818 rounded.
     assert net['net_if_sold_today'] == pytest.approx(22625.81, abs=1e-6)
+
+
+# --- The one-shot import says it is deprecated (#1645, #1776) ---------------
+
+
+def _says_it_is_deprecated(response, root='https://pbrissaud.github.io/suivi-bourse'):
+    """RFC 9745's two headers: a fixed date, and the page a script moves to."""
+    from api import events as events_api
+    assert response.headers['Deprecation'] == f'@{events_api.IMPORT_DEPRECATED_AT}'
+    assert response.headers['Link'] == (
+        f'<{root}/docs/v5/import-your-events#script>; '
+        f'rel="deprecation"; type="text/html"')
+
+
+def test_the_one_shot_import_says_it_is_deprecated_on_every_answer(tmp_path):
+    """Success, dry run, a refused file and an oversize upload: the same two headers.
+
+    Nothing else moves — the status and the body are what they were, and the
+    write still lands.
+    """
+    from application import uploads
+    client, opened = build_client_and_store(tmp_path)
+
+    dry = client.post('/api/events/import?dry_run=1',
+                      data={'file': (io.BytesIO(_CURRENCY_DECLARING_FILE), '2024.csv')},
+                      content_type='multipart/form-data')
+    assert dry.status_code == 200
+    _says_it_is_deprecated(dry)
+    assert opened.query('SELECT count(*) FROM event') == [(0,)]
+
+    written = _import(client)
+    assert written.status_code == 201
+    _says_it_is_deprecated(written)
+    assert opened.query('SELECT count(*) FROM event') == [(1,)]
+
+    refused = client.post('/api/events/import',
+                          data={'file': (io.BytesIO(b"%PDF-1.4\n"), 'statement.pdf')},
+                          content_type='multipart/form-data')
+    assert refused.status_code == 422
+    _says_it_is_deprecated(refused)
+
+    oversized = _import(client, body=b"x" * (uploads.MAX_UPLOAD_BYTES + 1))
+    assert oversized.status_code == 413
+    assert oversized.get_json()['type'] == problem.TYPE_TOO_LARGE
+    _says_it_is_deprecated(oversized)
+    opened.close()
+
+
+def test_an_unbounded_upload_refused_before_the_view_is_deprecated_too(tmp_path):
+    """The ``413`` werkzeug raises for a body with no length, answered by the API's handler."""
+    from application import uploads
+    client, opened = build_client_and_store(tmp_path)
+    boundary = b"----suivibourse"
+    envelope = (b"--" + boundary + b"\r\n"
+                b'Content-Disposition: form-data; name="file"; filename="2024.csv"\r\n'
+                b"Content-Type: text/csv\r\n\r\n"
+                + b"x" * (uploads.MAX_BODY_BYTES + 4096)
+                + b"\r\n--" + boundary + b"--\r\n")
+
+    response = client.post(
+        '/api/events/import',
+        data=io.BytesIO(envelope),
+        content_type='multipart/form-data; boundary=' + boundary.decode('ascii'),
+        headers={'Transfer-Encoding': 'chunked'},
+        environ_overrides={'CONTENT_LENGTH': '', 'wsgi.input_terminated': True})
+
+    assert response.status_code == 413
+    _says_it_is_deprecated(response)
+    opened.close()
+
+
+def test_the_deprecation_link_follows_the_instance_documentation_root(tmp_path):
+    """``SB_DOCUMENTATION_URL`` moves the docs, and the link moves with it."""
+    client, opened = build_client_and_store(tmp_path)
+    api_module.current_runtime().documentation_url = 'https://docs.example.net/sb/'
+
+    response = _import(client)
+
+    _says_it_is_deprecated(response, root='https://docs.example.net/sb')
+    opened.close()
+
+
+def test_the_preview_its_replacement_is_not_deprecated(tmp_path):
+    """Preview and commit are the road: neither header on them."""
+    client, opened = build_client_and_store(tmp_path)
+
+    response = client.post(
+        '/api/events/import/preview',
+        data={'file': (io.BytesIO(_CURRENCY_DECLARING_FILE), '2024.csv')},
+        content_type='multipart/form-data')
+
+    assert response.status_code < 500
+    assert 'Deprecation' not in response.headers
+    assert 'Link' not in response.headers
+    opened.close()

@@ -6,6 +6,7 @@ from typing import Any, Optional, Sequence
 from flask import Blueprint, jsonify, request
 
 from application import accounts as accounts_module
+from application import boot_env
 from application import entries
 from application.event_body import InvalidBody, event_from_body
 from application import import_currency
@@ -37,6 +38,35 @@ from api.common import (
 )
 
 bp = Blueprint('events', __name__)
+
+#: When ``POST /api/events/import`` stopped being the road (#1645, #1776): the
+#: day 5.5 shipped, as RFC 9745 wants it — a fixed moment, never the answer's.
+IMPORT_DEPRECATED_AT = 1796688000  # 2026-12-08T00:00:00Z
+
+#: The docs page a script that still calls the one-shot import moves to. The
+#: version segment is frozen at the major, as the front's ``docs.ts`` does.
+IMPORT_DEPRECATION_PAGE = '/docs/v5/import-your-events#script'
+
+
+@bp.after_request
+def _deprecate_the_one_shot_import(response):
+    """Every answer of the one-shot import says it is deprecated (#1776).
+
+    Success, dry run and refusals alike, the ``413`` the API's error handler
+    answers for an unbounded body included: a script reads the headers on
+    whatever it got back. Preview and commit, its replacement, carry neither.
+    """
+    if request.endpoint != 'api.events.import_events':
+        return response
+    try:
+        root = current_runtime().documentation_url
+    except RuntimeError:  # an app built without a runtime still answers its refusals
+        root = boot_env.DEFAULT_DOCUMENTATION_URL
+    root = root.rstrip('/')
+    response.headers['Deprecation'] = f'@{IMPORT_DEPRECATED_AT}'
+    response.headers['Link'] = (f'<{root}{IMPORT_DEPRECATION_PAGE}>; '
+                                f'rel="deprecation"; type="text/html"')
+    return response
 
 
 @bp.get('/events')
@@ -100,7 +130,11 @@ def create_event():
 
 @bp.post('/events/import')
 def import_events():
-    """The files handed over, read once, and written as ordinary events (#811, #1266)."""
+    """The files handed over, read once, and written as ordinary events (#811, #1266).
+
+    Deprecated since 5.5 (#1645) in favour of ``/events/import/preview`` then
+    ``/events/import/commit``: every answer says so in its headers.
+    """
     if uploads.oversize(request.content_length):
         return too_large(uploads.too_large_detail(), uploads.MAX_UPLOAD_BYTES)
 
