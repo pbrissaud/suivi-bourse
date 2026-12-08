@@ -13,6 +13,26 @@ The version 4 history is not merged in here. It stays with the
 [version 4 documentation](/docs/v4/changelog), where the releases it announces
 can still be run.
 
+## 5.4.1 — A quieter agent
+
+A small release on top of 5.4, with fixes to the agent only. Same mounts: pull
+the image and restart the container. Nothing to do before you upgrade.
+
+### Fixes
+
+- **No more "I'll look up your figures."** Before using a tool, some models
+  wrote a short sentence announcing it, sometimes in English in a French
+  thread. A short sentence like that, written right before a tool call, is now
+  left out, both while the answer streams and when you reopen the thread. A
+  longer explanation before a call is kept.
+- **Screen readers** no longer run a sentence before a tool call into the
+  answer that follows it.
+- **A refused web search reads as refused.** When the agent's search was
+  stopped because it would have sent portfolio figures, the trace showed a
+  failed tool call and an interrupted turn. It now shows as refused, which is
+  the guard working as designed. Nothing was ever sent:
+  [Web search](./set-up-the-agent#web-search).
+
 ## 5.4 — A better-informed agent, OpenTelemetry
 
 A release centred on the agent, on top of 5.3. Same mounts: pull the image and
