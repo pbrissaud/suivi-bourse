@@ -1,5 +1,38 @@
 # Changelog
 
+## [5.4.1](https://github.com/pbrissaud/suivi-bourse/compare/v5.4.0...v5.4.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **agent:** drop the short text a response writes before a tool call ([#1750](https://github.com/pbrissaud/suivi-bourse/issues/1750)) ([85e3459](https://github.com/pbrissaud/suivi-bourse/commit/85e34596d6369496a9098af4115b39b481970ed5))
+* **agent:** keep a sentence before a tool call in the user's language ([#1748](https://github.com/pbrissaud/suivi-bourse/issues/1748)) ([e2f21b2](https://github.com/pbrissaud/suivi-bourse/commit/e2f21b27aeb15a226f451c9408ff033b2aeb2468)), closes [#1740](https://github.com/pbrissaud/suivi-bourse/issues/1740)
+* **agent:** show a web search refused for portfolio figures as refused ([#1747](https://github.com/pbrissaud/suivi-bourse/issues/1747)) ([987b6b7](https://github.com/pbrissaud/suivi-bourse/commit/987b6b7fa37be95106192e7ce1e61e637bec1670))
+
+
+### Dependencies
+
+* **app:** update dependency a2wsgi to v1.10.11 ([#1762](https://github.com/pbrissaud/suivi-bourse/issues/1762)) ([7d490e3](https://github.com/pbrissaud/suivi-bourse/commit/7d490e3b7e50363aa903532dced2786521d05369))
+* **app:** update dependency pydantic-ai-slim to v2.78.0 ([#1667](https://github.com/pbrissaud/suivi-bourse/issues/1667)) ([0e48c7a](https://github.com/pbrissaud/suivi-bourse/commit/0e48c7ac5b3fbf3e146f7c4fbe034b8a31c4767d))
+* **app:** update dependency pydantic-ai-slim to v2.79.0 ([#1767](https://github.com/pbrissaud/suivi-bourse/issues/1767)) ([0b12a9e](https://github.com/pbrissaud/suivi-bourse/commit/0b12a9e61e51ddbe706c65935e3d18a772620700))
+* **repo:** update astral-sh/setup-uv action to v10.4.2 ([#1756](https://github.com/pbrissaud/suivi-bourse/issues/1756)) ([6143ccd](https://github.com/pbrissaud/suivi-bourse/commit/6143ccda0e79478747e47124518a4bc616a18895))
+* **web:** update dependency @ai-sdk/react to v4.0.193 ([#1751](https://github.com/pbrissaud/suivi-bourse/issues/1751)) ([fd52d47](https://github.com/pbrissaud/suivi-bourse/commit/fd52d4762a6d2171cc452ce953d323c6e5e3ec9d))
+* **web:** update dependency @ai-sdk/react to v4.0.195 ([#1759](https://github.com/pbrissaud/suivi-bourse/issues/1759)) ([7bf1689](https://github.com/pbrissaud/suivi-bourse/commit/7bf1689fe67b59073550a1fa617b943b7b13c919))
+* **web:** update dependency @ai-sdk/react to v4.0.196 ([#1763](https://github.com/pbrissaud/suivi-bourse/issues/1763)) ([9468cda](https://github.com/pbrissaud/suivi-bourse/commit/9468cdad5a749130b9379320b81493b0fad236f7))
+* **web:** update dependency @biomejs/biome to v2.6.10 ([#1754](https://github.com/pbrissaud/suivi-bourse/issues/1754)) ([1fae92a](https://github.com/pbrissaud/suivi-bourse/commit/1fae92afff77999ce1a7050e271ccaa54fa822e8))
+* **web:** update dependency @opentelemetry/instrumentation-document-load to ^0.71.0 ([#1758](https://github.com/pbrissaud/suivi-bourse/issues/1758)) ([3171a8e](https://github.com/pbrissaud/suivi-bourse/commit/3171a8e56042f76aca25e3b79215379010c24841))
+* **web:** update dependency @tanstack/react-query to v5.108.5 ([#1768](https://github.com/pbrissaud/suivi-bourse/issues/1768)) ([cef4563](https://github.com/pbrissaud/suivi-bourse/commit/cef45631c194801c05e6e0fb7b3542ea9275ca3f))
+* **web:** update dependency ai to v7.0.188 ([#1752](https://github.com/pbrissaud/suivi-bourse/issues/1752)) ([9211966](https://github.com/pbrissaud/suivi-bourse/commit/9211966f30c819e74156afcf3cc1b79537d66a9c))
+* **web:** update dependency ai to v7.1.0 ([#1760](https://github.com/pbrissaud/suivi-bourse/issues/1760)) ([e5dbb89](https://github.com/pbrissaud/suivi-bourse/commit/e5dbb89d9a229e9adb743ff74824c1f16353965e))
+* **web:** update dependency ai to v7.1.1 ([#1764](https://github.com/pbrissaud/suivi-bourse/issues/1764)) ([85fdde2](https://github.com/pbrissaud/suivi-bourse/commit/85fdde2478cc87b4a828ffd3a40801c4b7b7be58))
+* **web:** update dependency lucide-react to v1.87.0 ([#1755](https://github.com/pbrissaud/suivi-bourse/issues/1755)) ([8d68ac5](https://github.com/pbrissaud/suivi-bourse/commit/8d68ac557656500573da71a51943ecec6b078530))
+* **web:** update dependency lucide-react to v1.88.0 ([#1769](https://github.com/pbrissaud/suivi-bourse/issues/1769)) ([434b410](https://github.com/pbrissaud/suivi-bourse/commit/434b410e6ebd3666b95af723496f025d61bffdf9))
+* **web:** update dependency msw to v3.0.9 ([#1765](https://github.com/pbrissaud/suivi-bourse/issues/1765)) ([63072d6](https://github.com/pbrissaud/suivi-bourse/commit/63072d616698446c0c70b233f5f95ad813d5b7ce))
+* **web:** update dependency radix-ui to v1.8.2 ([#1766](https://github.com/pbrissaud/suivi-bourse/issues/1766)) ([c5dadb5](https://github.com/pbrissaud/suivi-bourse/commit/c5dadb588ed405c66d35c415d95b960d4c73d156))
+* **web:** update dependency shadcn to v4.24.0 ([#1757](https://github.com/pbrissaud/suivi-bourse/issues/1757)) ([a01a4b8](https://github.com/pbrissaud/suivi-bourse/commit/a01a4b8fb602eaf16881963b062da34d01fd897c))
+* **web:** update dependency shadcn to v4.24.1 ([#1761](https://github.com/pbrissaud/suivi-bourse/issues/1761)) ([0f0176d](https://github.com/pbrissaud/suivi-bourse/commit/0f0176d715b8574b47b4a58aa11f87c9589fb073))
+* **web:** update opentelemetry-js monorepo ([#1753](https://github.com/pbrissaud/suivi-bourse/issues/1753)) ([073a97a](https://github.com/pbrissaud/suivi-bourse/commit/073a97a7c584330d2b01c21e8f9babe69cb519e4))
+
 ## [5.4.0](https://github.com/pbrissaud/suivi-bourse/compare/v5.3.0...v5.4.0) (2026-12-05)
 
 
