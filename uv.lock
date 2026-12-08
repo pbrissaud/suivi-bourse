@@ -18,11 +18,11 @@ members = [
 
 [[package]]
 name = "a2wsgi"
-version = "1.10.10"
+version = "1.10.11"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/9a/cb/822c56fbea97e9eee201a2e434a80437f6750ebcb1ed307ee3a0a7505b14/a2wsgi-1.10.10.tar.gz", hash = "sha256:a5bcffb52081ba39df0d5e9a884fc6f819d92e3a42389343ba77cbf809fe1f45", size = 18799, upload-time = "2025-06-18T09:00:10.843Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ee/e3/af0c6c903c8e333f3f3c299466ecb6b37e8ede90185ca88ea4f32988b0bb/a2wsgi-1.10.11.tar.gz", hash = "sha256:a0e9a63d8120138cdaf63548a6cb4ea477d82bd8037a37ebf7f69448f5946653", size = 25685, upload-time = "2026-12-04T19:23:05.408Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/02/d5/349aba3dc421e73cbd4958c0ce0a4f1aa3a738bc0d7de75d2f40ed43a535/a2wsgi-1.10.10-py3-none-any.whl", hash = "sha256:d2b21379479718539dc15fce53b876251a0efe7615352dfe49f6ad1bc507848d", size = 17389, upload-time = "2025-06-18T09:00:09.676Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/9d/c1f277ced45353ee6ef9ec4594fcc184a2b58e4bb633e67320d96b1e7650/a2wsgi-1.10.11-py3-none-any.whl", hash = "sha256:baaf08b0822155266d7f3b3302a097e22965fac0d1a58d5b5a74fe453af2ff9e", size = 18538, upload-time = "2026-12-04T19:23:04.321Z" },
 ]
 
 [[package]]
@@ -107,7 +107,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "a2wsgi", specifier = "==1.10.10" },
+    { name = "a2wsgi", specifier = "==1.10.11" },
     { name = "apscheduler", specifier = "==3.11.3" },
     { name = "core", editable = "packages/core" },
     { name = "duckdb", specifier = ">=1.4.0" },

@@ -24,7 +24,7 @@ dependencies = [
     # command line: that is how its multiprocess mode stays out of reach
     # without a guard.
     "uvicorn==0.55.0",
-    "a2wsgi==1.10.10",
+    "a2wsgi==1.10.11",
     # Flask's own signer, named because `auth_gate` signs the session cookie
     # with it (#1203).
     "itsdangerous>=2.2",
