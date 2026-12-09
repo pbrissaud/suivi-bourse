@@ -88,7 +88,7 @@ export interface ModelOffers {
  * yet (a model is held by its name, as the registry's import judges it). A
  * registry that cannot be read leaves the instance's models.
  */
-export function useModelOffers(enabled = true): ModelOffers {
+export function useModelOffers(enabled = true, country?: string): ModelOffers {
   const catalogue = useQuery({
     queryKey: ['taxation-models'],
     queryFn: accountsApi.taxationModels,
@@ -103,7 +103,10 @@ export function useModelOffers(enabled = true): ModelOffers {
   })
   const models = catalogue.data?.models ?? []
   const held = new Map(models.map((model) => [model.name, model]))
-  const listed = (registry.data?.items ?? []).filter((item) => item.refused === null)
+  // The first run offers the registry's models of the country it was told (#1646).
+  const listed = (registry.data?.items ?? []).filter(
+    (item) => item.refused === null && (country === undefined || item.country === country),
+  )
   const offers: ModelOffer[] = [
     ...models.map((model) => ({ value: `m:${model.id}`, name: model.name })),
     ...listed
@@ -141,6 +144,12 @@ interface NewAccountFieldsProps {
   errors?: Partial<Record<NewAccountField, string>>
   /** The commit is in flight: every field is disabled. */
   busy?: boolean
+  /**
+   * Whether the block says, under its select, that the registry could not be
+   * read. A page that says it once above all its blocks (the first run) passes
+   * `false`.
+   */
+  registryNotice?: boolean
 }
 
 export function NewAccountFields({
@@ -152,6 +161,7 @@ export function NewAccountFields({
   idProblem,
   errors = {},
   busy = false,
+  registryNotice = true,
 }: NewAccountFieldsProps) {
   const { t, locale } = useI18n()
   const f = useFormatters()
@@ -257,7 +267,7 @@ export function NewAccountFields({
                 {rule}
               </p>
             ) : null}
-            {models.registryFailed ? (
+            {registryNotice && models.registryFailed ? (
               <p className="text-xs text-muted-foreground">
                 {t('accounts.newAccount.registryFailed')} ·{' '}
                 <button

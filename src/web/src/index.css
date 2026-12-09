@@ -415,6 +415,16 @@
   letter-spacing: -0.01em;
 }
 
+/*
+ * The statement of a first-run step sitting in its card (#1646, DESIGN.md ›
+ * Components › First run): 32/38. Under 768 px the step is on the ground and
+ * keeps the statement's 28/34.
+ */
+@utility statement-card {
+  font-size: 2rem;
+  line-height: 2.375rem;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

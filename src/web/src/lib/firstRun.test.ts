@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   PASSAGES,
+  STEPS,
   currencyFixed,
   currencyUnanswered,
   firstRunStands,
@@ -10,7 +11,11 @@ import {
   previousPassage,
   reopenedPassage,
   requiredUnanswered,
+  totalsByType,
+  unknownSecurities,
+  writtenRows,
 } from '@/lib/firstRun'
+import type { ImportPreviewRow } from '@/features/data/lib/api'
 import { aSetting, defaultSettings } from '@/test/factories'
 
 const unanswered = () =>
@@ -60,29 +65,85 @@ describe('the one predicate', () => {
   })
 })
 
-describe('the four steps', () => {
+describe('three steps and an arrival', () => {
   it('are walked in the order the record names', () => {
     // The currency first — the app cannot convert or compute without it — then
-    // the tax models, so the first account can carry one, then the account,
-    // then where the first events come from.
-    expect(PASSAGES).toEqual(['currency', 'models', 'account', 'events'])
-    expect(nextPassage('currency')).toBe('models')
-    expect(nextPassage('models')).toBe('account')
-    expect(nextPassage('account')).toBe('events')
-    expect(previousPassage('events')).toBe('account')
-    expect(previousPassage('models')).toBe('currency')
+    // the statements, then the accounts they name, then what is in place.
+    expect(PASSAGES).toEqual(['currency', 'history', 'accounts', 'arrival'])
+    expect(nextPassage('currency')).toBe('history')
+    expect(nextPassage('history')).toBe('accounts')
+    expect(nextPassage('accounts')).toBe('arrival')
+    expect(previousPassage('accounts')).toBe('history')
+    expect(previousPassage('history')).toBe('currency')
   })
 
-  it('end, rather than looping: the last passage has nothing after it', () => {
-    // What that `null` is read as, one file over, is *leave*.
-    expect(nextPassage('events')).toBeNull()
-    // And the first has no way back, which is what makes the walk a sequence
-    // rather than three tabs.
+  it('end on the arrival, which has no way back and nothing after it', () => {
+    expect(nextPassage('arrival')).toBeNull()
+    expect(previousPassage('arrival')).toBeNull()
     expect(previousPassage('currency')).toBeNull()
   })
 
-  it('are counted from one, because that is what a reader is told', () => {
-    expect(PASSAGES.map(passageNumber)).toEqual([1, 2, 3, 4])
+  it('count the three steps from one, and not the arrival', () => {
+    expect(PASSAGES.map(passageNumber)).toEqual([1, 2, 3, null])
+    expect(STEPS).toBe(3)
+  })
+})
+
+function aRow(overrides: Partial<ImportPreviewRow> = {}): ImportPreviewRow {
+  return {
+    file: 0,
+    row: 1,
+    status: 'new',
+    reason: null,
+    reason_code: null,
+    reason_values: null,
+    date: '2026-10-01',
+    event_type: 'DEPOSIT',
+    symbol: null,
+    isin: null,
+    name: null,
+    quantity: null,
+    unit_price: null,
+    fee: null,
+    amount: 100,
+    notes: null,
+    account: 'PEA Bourso',
+    matched_event_id: null,
+    matched_on: null,
+    duplicate_of: null,
+    ...overrides,
+  }
+}
+
+describe('what step 2 says of a reading', () => {
+  const rows = [
+    aRow({ row: 1, amount: 1000 }),
+    aRow({ row: 2, amount: 450 }),
+    aRow({ row: 3, event_type: 'BUY', amount: null, quantity: 2, unit_price: 489.4, fee: 1 }),
+    aRow({ row: 4, status: 'duplicate' }),
+    aRow({ row: 5, status: 'unreadable', event_type: null }),
+    aRow({ row: 6, status: 'unknown_security', event_type: 'DIVIDEND', amount: 14.15, isin: 'X1' }),
+    aRow({ row: 7, status: 'unknown_security', event_type: 'DIVIDEND', amount: 3, isin: 'X1' }),
+  ]
+
+  it('counts the lines the commit would write: the new ones and the strangers given a ticker', () => {
+    expect(writtenRows(rows, {}).map((row) => row.row)).toEqual([1, 2, 3])
+    expect(writtenRows(rows, { '0:6': 'TTE.PA' }).map((row) => row.row)).toEqual([1, 2, 3, 6])
+  })
+
+  it('totals them per event type, in the catalogue’s order, with the magnitude of their cash', () => {
+    expect(totalsByType(writtenRows(rows, { '0:6': 'TTE.PA' }))).toEqual([
+      { type: 'BUY', count: 1, amount: 979.8 },
+      { type: 'DIVIDEND', count: 1, amount: 14.15 },
+      { type: 'DEPOSIT', count: 2, amount: 1450 },
+    ])
+  })
+
+  it('gathers the strangers of a file by the security they name', () => {
+    const found = unknownSecurities(rows)
+    expect(found).toHaveLength(1)
+    expect(found[0].isin).toBe('X1')
+    expect(found[0].rows.map((row) => row.row)).toEqual([6, 7])
   })
 })
 
@@ -119,8 +180,8 @@ describe('the currency is fixed the moment it is answered', () => {
 })
 
 describe('the gesture that reopens the walk', () => {
-  it('reopens on the tax models once every required dial is answered, and on the question otherwise', () => {
-    expect(reopenedPassage(defaultSettings())).toBe('models')
+  it('reopens on the history once every required dial is answered, and on the question otherwise', () => {
+    expect(reopenedPassage(defaultSettings())).toBe('history')
     expect(reopenedPassage(unanswered())).toBe('currency')
   })
 })

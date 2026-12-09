@@ -14,7 +14,7 @@
  * returns. They are read together in one preview, which names the file each
  * line comes from.
  */
-import { useRef, useState, type DragEvent } from 'react'
+import { type DragEvent, type ReactNode, useRef, useState } from 'react'
 import { Upload } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -27,9 +27,17 @@ const ACCEPTED = '.csv,.xlsx'
 export function UploadZone({
   onFiles,
   disabled = false,
+  prompt,
+  className,
+  children,
 }: {
   onFiles: (files: File[]) => void
   disabled?: boolean
+  /** The sentence in the rectangle; the import page's by default. */
+  prompt?: ReactNode
+  className?: string
+  /** Said under the button, inside the rectangle (the first run's two links). */
+  children?: ReactNode
 }) {
   const { t } = useI18n()
   const input = useRef<HTMLInputElement>(null)
@@ -58,10 +66,15 @@ export function UploadZone({
       className={cn(
         'flex flex-col items-center gap-4 rounded-lg border border-dashed px-6 py-16 text-center',
         over && 'border-foreground',
+        className,
       )}
     >
       <Upload aria-hidden className="size-5 text-muted-foreground" />
-      <p className="max-w-prose text-muted-foreground">{t('import.drop')}</p>
+      {prompt === undefined ? (
+        <p className="max-w-prose text-muted-foreground">{t('import.drop')}</p>
+      ) : (
+        <p className="max-w-prose">{prompt}</p>
+      )}
       <input
         ref={input}
         type="file"
@@ -81,6 +94,7 @@ export function UploadZone({
       <Button type="button" disabled={disabled} onClick={() => input.current?.click()}>
         {t('import.choose')}
       </Button>
+      {children}
     </div>
   )
 }
