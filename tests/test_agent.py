@@ -390,10 +390,16 @@ def test_the_prompt_changed_by_one_clause_only():
     language rule, which yields to the owner's text, and #1740 stretches it to
     a sentence before a tool call, and #1742 lets the agent compute through
     `calculate` only, and #1743 adds the check of the money-weighted return,
-    and #1745 the check of the closes, and #1744 the check of a line, and not
-    a byte more."""
+    and #1745 the check of the closes, and #1744 the check of a line, and
+    #1746 the report offered on a gap, and not a byte more."""
     import hashlib
     before = agent.SYSTEM_PROMPT.replace(
+        "When a recomputed figure does not match beyond the stated "
+        "tolerance, or `check_closes` reports a gap, say so plainly and offer "
+        "a bug report; once the owner wants it, draft it with "
+        "`draft_bug_report`, naming the figure, or the symbol and the day, "
+        "never a price or an amount. ",
+        "").replace(
         "When the owner asks whether the cost, the realised gain or the value "
         "of a line is right, read `get_line_inputs`, list the purchases and "
         "sales it gives, replay its method with `calculate` (for a value, the "
