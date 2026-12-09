@@ -10,7 +10,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { ImportPreview, ImportPreviewRow } from '@/features/data/lib/api'
+import { anAccount, anAccountsPayload } from '@/test/factories'
+import type { ImportPreview, ImportPreviewAccount, ImportPreviewRow } from '@/features/data/lib/api'
 import { handOver as handOverFile } from '@/features/data/lib/handoff'
 import { ROUTES } from '@/lib/api'
 import { PROBLEM_TYPES } from '@/lib/problem'
@@ -58,7 +59,7 @@ function aPreview(rows: ImportPreviewRow[], overrides: Partial<ImportPreview> = 
   return {
     token: 'tok-1',
     filename: 'releve.csv',
-    account_id: 'alpha',
+    account_id: null,
     has_accounts: false,
     unnamed_rows: 0,
     base_currency: 'EUR',
@@ -81,6 +82,62 @@ function aPreview(rows: ImportPreviewRow[], overrides: Partial<ImportPreview> = 
     rows,
     ...overrides,
   }
+}
+
+/** One group of the batch: an account a statement names, or (`name: null`) a file's unnamed lines. */
+function aGroup(overrides: Partial<ImportPreviewAccount> = {}): ImportPreviewAccount {
+  return {
+    name: null,
+    files: [0],
+    declared: false,
+    rows: 1,
+    period: { from: '2026-10-01', to: '2026-11-06' },
+    ...overrides,
+  }
+}
+
+/** The commit route answers `answer` and keeps the bodies it was sent. */
+function committing(answer: Response | Record<string, unknown> = {}) {
+  const bodies: unknown[] = []
+  server.use(
+    http.post(ROUTES.eventsImportCommit, async ({ request }) => {
+      bodies.push(await request.json())
+      return answer instanceof Response
+        ? answer
+        : HttpResponse.json(
+            {
+              imported: 1,
+              duplicate: 0,
+              unknown_security: 0,
+              unreadable: 0,
+              accounts_created: [],
+              ...answer,
+            },
+            { status: 201 },
+          )
+    }),
+  )
+  return bodies
+}
+
+/** Only these accounts are declared. */
+function declaring(...ids: string[]) {
+  server.use(
+    http.get(ROUTES.accounts, () =>
+      HttpResponse.json(anAccountsPayload(ids.map((id) => anAccount({ id, label: id })))),
+    ),
+  )
+}
+
+/** The problem+json answer of `status` and `type`, with the members a sentence needs. */
+function aProblem(status: number, type: string, members: Record<string, unknown> = {}): Response {
+  return new Response(
+    JSON.stringify({ status, type, title: 'Refused', detail: 'no', ...members }),
+    {
+      status,
+      headers: { 'Content-Type': 'application/problem+json' },
+    },
+  )
 }
 
 const ROWS = [
@@ -218,25 +275,18 @@ describe('the import page', () => {
 
     const table = await screen.findByRole('table', { name: 'Aperçu de l’import' })
     expect(within(table).getByRole('columnheader', { name: 'Compte' })).toBeInTheDocument()
-    expect(screen.getByText(/Compte des lignes sans compte/)).toBeInTheDocument()
   })
 
-  it('asks for a file first, naming the account it goes into, and reads nothing yet', async () => {
+  it('asks for a file first, with no account to pick, and reads nothing yet', async () => {
     const sent = previewing()
     renderApp({ url: '/ledger/import' })
 
     expect(await screen.findByLabelText('Choisir des fichiers')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Importer dans : Alpha/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Importer dans/ })).not.toBeInTheDocument()
     expect(sent).toHaveLength(0)
   })
 
-  it('takes the account from the address', async () => {
-    renderApp({ url: '/ledger/import?account=beta' })
-
-    expect(await screen.findByRole('button', { name: /Importer dans : Beta/ })).toBeInTheDocument()
-  })
-
-  it('previews the file against the chosen account and says each line’s issue', async () => {
+  it('previews the file against no account and says each line’s issue', async () => {
     const sent = previewing()
     const { user } = renderApp({ url: '/ledger/import' })
 
@@ -244,7 +294,7 @@ describe('the import page', () => {
 
     const table = await screen.findByRole('table', { name: 'Aperçu de l’import' })
     expect(sent).toHaveLength(1)
-    expect(fieldOf(sent[0], 'account_id')).toBe('alpha')
+    expect(fieldOf(sent[0], 'account_id')).toBeNull()
     expect(within(table).getByText('Nouveau')).toBeInTheDocument()
     expect(
       within(table).getByText('Déjà présent · même ISIN, date, quantité, prix'),
@@ -271,18 +321,6 @@ describe('the import page', () => {
     const table = screen.getByRole('table', { name: 'Aperçu de l’import' })
     expect(within(table).queryByText('Nouveau')).not.toBeInTheDocument()
     expect(within(table).getAllByText(/^Déjà présent/)).toHaveLength(2)
-  })
-
-  it('reads the file again for another account', async () => {
-    const sent = previewing()
-    const { user } = renderApp({ url: '/ledger/import' })
-    await handOver(user)
-    await screen.findByRole('table', { name: 'Aperçu de l’import' })
-
-    await user.click(screen.getByRole('button', { name: /Importer dans/ }))
-    await user.click(await screen.findByRole('option', { name: 'Beta' }))
-    await waitFor(() => expect(sent).toHaveLength(2))
-    expect(fieldOf(sent[1], 'account_id')).toBe('beta')
   })
 
   it('associates a stranger with a ticker, and commits it with the token', async () => {
@@ -409,31 +447,6 @@ describe('the import page', () => {
     expect(screen.getAllByText('Choisir des fichiers')).toHaveLength(1)
   })
 
-  it('preselects no account for a file that names them, and asks for one only if lines name none', async () => {
-    previewing(aPreview(ROWS, { has_accounts: true, unnamed_rows: 2 }))
-    const { user } = renderApp({ url: '/ledger/import' })
-    await handOver(user)
-
-    await screen.findByRole('table', { name: 'Aperçu de l’import' })
-    expect(
-      screen.getByRole('button', { name: /Importer dans : Choisir un compte/ }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Importer 1 événement/ })).toBeDisabled()
-    expect(screen.getByText(/Certaines lignes ne nomment aucun compte/)).toBeInTheDocument()
-  })
-
-  it('does not hold the commit back when every line names its account', async () => {
-    previewing(aPreview(ROWS, { has_accounts: true, unnamed_rows: 0 }))
-    const { user } = renderApp({ url: '/ledger/import' })
-    await handOver(user)
-
-    await screen.findByRole('table', { name: 'Aperçu de l’import' })
-    expect(
-      screen.getByRole('button', { name: /Importer dans : Choisir un compte/ }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Importer 1 événement/ })).toBeEnabled()
-  })
-
   it('asks what the amounts of a foreign security are written in, and sends the answer', async () => {
     previewing(
       aPreview([aRow({ symbol: 'AAPL', isin: null, name: 'Apple' })], {
@@ -495,7 +508,7 @@ describe('the import page', () => {
     const table = await screen.findByRole('table', { name: 'Aperçu de l’import' })
     expect(sent).toHaveLength(1)
     expect(sent.files[0]).toEqual(['a.csv', 'b.csv'])
-    expect(fieldOf(sent[0], 'account_id')).toBe('alpha')
+    expect(fieldOf(sent[0], 'account_id')).toBeNull()
     expect(within(table).getByRole('columnheader', { name: 'Fichier' })).toBeInTheDocument()
     expect(within(table).getAllByRole('cell', { name: 'a.csv' })).toHaveLength(2)
     expect(within(table).getAllByRole('cell', { name: 'b.csv' })).toHaveLength(3)
@@ -638,5 +651,181 @@ describe('the import page', () => {
     } finally {
       setViewportWidth(1024)
     }
+  })
+})
+
+describe('the accounts a statement names (#1774)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /** One file whose lines name `pea` and `cto`. */
+  const NAMED = aPreview(
+    [aRow({ account: 'pea' }), aRow({ row: 2, account: 'cto', date: '2026-10-02' })],
+    {
+      has_accounts: true,
+      accounts: [aGroup({ name: 'pea', declared: true }), aGroup({ name: 'cto', declared: true })],
+    },
+  )
+
+  it('sends each named group to the account of its own id, with no route', async () => {
+    declaring('pea', 'cto')
+    previewing(NAMED)
+    const bodies = committing({ imported: 2 })
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    const groups = await screen.findByRole('list', { name: 'Comptes' })
+    expect(within(groups).getByRole('button', { name: 'Compte de pea : pea' })).toBeInTheDocument()
+    expect(within(groups).getByRole('button', { name: 'Compte de cto : cto' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Importer 2 événements' }))
+
+    await waitFor(() => expect(bodies).toEqual([{ token: 'tok-1', associate: [] }]))
+  })
+
+  it('holds the button back while a named group has no account, then routes it by name', async () => {
+    declaring('pea')
+    previewing(
+      aPreview([aRow({ account: 'PEA Bourso' })], {
+        has_accounts: true,
+        accounts: [aGroup({ name: 'PEA Bourso' })],
+      }),
+    )
+    const bodies = committing()
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    await screen.findByRole('list', { name: 'Comptes' })
+    expect(screen.getByText('Pas de compte PEA Bourso : choisissez-en un')).toBeInTheDocument()
+    expect(screen.getByText(/En attente d’un compte : PEA Bourso\./)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Importer 1 événement' })).toBeDisabled()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Compte de PEA Bourso : Choisir un compte' }),
+    )
+    await user.click(await screen.findByRole('option', { name: 'pea' }))
+
+    expect(screen.queryByText(/En attente d’un compte/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Importer 1 événement' }))
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        { token: 'tok-1', associate: [], route: [{ name: 'PEA Bourso', to: 'pea' }] },
+      ]),
+    )
+  })
+
+  it('sends a file’s unnamed lines to the account of the address, by file', async () => {
+    previewing(aPreview([aRow({ account: null })], { accounts: [aGroup()] }))
+    const bodies = committing()
+    const { user } = renderApp({ url: '/ledger/import?account=beta' })
+    await handOver(user)
+
+    const groups = await screen.findByRole('list', { name: 'Comptes' })
+    // An unnamed group is called by its file.
+    expect(
+      within(groups).getByRole('button', { name: 'Compte de releve.csv : Beta' }),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Importer 1 événement' }))
+
+    await waitFor(() =>
+      expect(bodies).toEqual([{ token: 'tok-1', associate: [], route: [{ file: 0, to: 'beta' }] }]),
+    )
+  })
+
+  it('sends unnamed lines to the only account there is', async () => {
+    declaring('pea')
+    previewing(aPreview([aRow({ account: null })], { accounts: [aGroup()] }))
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    expect(
+      await screen.findByRole('button', { name: 'Compte de releve.csv : pea' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Importer 1 événement' })).toBeEnabled()
+  })
+
+  it('leaves unnamed lines unanswered among several accounts, and does not read again on a choice', async () => {
+    const sent = previewing(aPreview([aRow({ account: null })], { accounts: [aGroup()] }))
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    await screen.findByRole('list', { name: 'Comptes' })
+    expect(screen.getByRole('button', { name: 'Importer 1 événement' })).toBeDisabled()
+    expect(screen.getByText(/En attente d’un compte : releve\.csv\./)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Compte de releve\.csv/ }))
+    await user.click(await screen.findByRole('option', { name: 'Alpha' }))
+
+    expect(screen.getByRole('button', { name: 'Importer 1 événement' })).toBeEnabled()
+    expect(sent).toHaveLength(1)
+  })
+
+  it('routes two files without accounts to one account, and counts the second copy as already present', async () => {
+    declaring('pea')
+    previewing(
+      aPreview([aRow({ account: null }), aRow({ file: 1, account: null })], {
+        files: TWO.files,
+        accounts: [aGroup({ files: [0] }), aGroup({ files: [1] })],
+      }),
+    )
+    const bodies = committing({ imported: 1, duplicate: 1 })
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user, 'a.csv', 'b.csv')
+
+    await user.click(await screen.findByRole('button', { name: 'Importer 2 événements' }))
+
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        {
+          token: 'tok-1',
+          associate: [],
+          route: [
+            { file: 0, to: 'pea' },
+            { file: 1, to: 'pea' },
+          ],
+        },
+      ]),
+    )
+    expect(await screen.findByText('1 événement importé, 1 déjà présent')).toBeInTheDocument()
+  })
+
+  it('says an oversell once two groups share an account, and writes nothing', async () => {
+    declaring('pea', 'cto')
+    previewing(NAMED)
+    committing(
+      aProblem(409, PROBLEM_TYPES.unreplayableLedger, {
+        symbol: 'CW8.PA',
+        wanted: 3,
+        owned: 2,
+        account: 'pea',
+        gesture: 'write',
+      }),
+    )
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    await user.click(await screen.findByRole('button', { name: 'Compte de cto : cto' }))
+    await user.click(await screen.findByRole('option', { name: 'pea' }))
+    await user.click(screen.getByRole('button', { name: 'Importer 2 événements' }))
+
+    const said = await screen.findByRole('alert')
+    expect(said).toHaveTextContent(/n’a rien écrit/)
+    expect(said).toHaveTextContent(/depuis le compte pea/)
+    // Still on the page, with the reading in hand.
+    expect(screen.getByRole('table', { name: 'Aperçu de l’import' })).toBeInTheDocument()
+  })
+
+  it('goes back to the drop zone when the reading expired before the commit', async () => {
+    previewing()
+    committing(aProblem(404, PROBLEM_TYPES.notFound))
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    await user.click(await screen.findByRole('button', { name: 'Importer 1 événement' }))
+
+    expect(
+      await screen.findByText('La lecture de vos relevés a expiré. Déposez-les à nouveau.'),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Choisir des fichiers')).toBeInTheDocument()
   })
 })

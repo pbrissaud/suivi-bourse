@@ -1,8 +1,8 @@
 /**
  * The import page, `/ledger/import` (« Relevé »): a statement is read, shown
  * line by line, and written only when the owner says so. The title is fixed and
- * the page carries no subtitle; `?account=` names the account the file goes
- * into.
+ * the page carries no subtitle; `?account=` names the account that receives
+ * the lines naming none (#1774).
  */
 import { useSearch } from '@tanstack/react-router'
 

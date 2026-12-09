@@ -1,7 +1,7 @@
 /**
  * **The import, as a page** (« Relevé », mockup `GrandLivre-Import-Refonte`,
- * `/ledger/import`): one or several statements are read together against one
- * account, every line gets its *Issue*, and only then is anything written.
+ * `/ledger/import`): one or several statements are read together, every line
+ * gets its *Issue*, and only then is anything written.
  *
  * Two steps on the server, one gesture here. The files are previewed in one
  * request (`POST /api/events/import/preview`) — nothing is stored but a token — and the
@@ -11,11 +11,15 @@
  * owner's resolutions, and the server writes the new rows only, judging them
  * again under its lock.
  *
- * The account is an answer like the others: changing it
- * reads the same files again, since a line may be a duplicate in one account and
- * new in another. So is the set of files: adding or removing one reads them all
- * again, since the server holds no import and a line may repeat another file's
- * (#1773). Resolutions are dropped with the reading they were about.
+ * The files are read against no account (#1774). Every account they name is a
+ * group, and so are each file's unnamed lines; the « Comptes » section sends
+ * each group to a declared account, and the commit carries that as `route`.
+ * Changing where a group goes does **not** read the files again: the preview
+ * judged each group as its own account, and the commit judges again with the
+ * routing applied (an oversell once two groups share an account is its `409`).
+ * The set of files is what reads again: adding or removing one reads them all,
+ * since the server holds no import and a line may repeat another file's
+ * (#1773). Resolutions and routes are dropped with the reading they were about.
  *
  * A line is named by `(file, row)` everywhere — its key, its resolution — and
  * the table gains a *Fichier* column once more than one file is in hand. What
@@ -64,14 +68,17 @@ import {
   type ImportBlocking,
   type ImportMatchCriterion,
   type ImportPreview as Preview,
+  type ImportPreviewAccount,
   type ImportPreviewFile,
   type ImportPreviewRow,
   type ImportResolution,
+  type ImportRoute,
   type ImportSkippable,
   type ImportRowStatus,
   type LedgerEvent,
 } from '@/features/data/lib/api'
 import { dashboardApi } from '@/features/dashboard/lib/api'
+import { ApiProblem } from '@/lib/api'
 import { ABSENT, useFormatters } from '@/lib/format'
 import { isMessageKey, type MessageKey, useI18n } from '@/lib/i18n'
 import { problemSentence } from '@/lib/problem'
@@ -91,6 +98,26 @@ function rowKey(row: { file: number; row: number }): string {
   return `${row.file}:${row.row}`
 }
 
+/** A group of the preview, as a key: the account it names, or the file whose unnamed lines it holds. */
+function groupKey(group: ImportPreviewAccount): string {
+  return group.name === null ? `file:${group.files[0] ?? 0}` : `name:${group.name}`
+}
+
+/**
+ * Where a group goes before the owner says anything (#1774): a named group to
+ * the declared account of that id; a file's unnamed lines to the account the
+ * address names, else to the only account there is. Otherwise unanswered.
+ */
+function preselected(
+  group: ImportPreviewAccount,
+  declared: ReadonlySet<string>,
+  asked: string | undefined,
+): string | undefined {
+  if (group.name !== null) return declared.has(group.name) ? group.name : undefined
+  if (asked !== undefined && declared.has(asked)) return asked
+  return declared.size === 1 ? [...declared][0] : undefined
+}
+
 /** How the owner says a foreign security's amounts are written: as the base, or in its quote currency. */
 type AmountsIn = ImportAmountsIn['amounts_in']
 
@@ -108,36 +135,48 @@ export function ImportPreview({ account: asked }: { account?: string }) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const [files, setFiles] = useState<readonly File[]>([])
-  const [account, setAccount] = useState<string | undefined>(asked)
   const [tab, setTab] = useState<Tab>('all')
   const [all, setAll] = useState(false)
   // The ticker the owner gave a line, by its `rowKey`: dropped with the reading.
   const [resolved, setResolved] = useState<Readonly<Record<string, string>>>({})
   // What each foreign security's amounts are written in; none said = as the base.
   const [amountsIn, setAmountsIn] = useState<Readonly<Record<string, AmountsIn>>>({})
+  // Where the owner sent a group, by its `groupKey`, over what was preselected.
+  const [routed, setRouted] = useState<Readonly<Record<string, string>>>({})
+  // The commit found the reading gone (expired, or the server restarted).
+  const [expired, setExpired] = useState(false)
 
   const accounts = useQuery({ queryKey: ['accounts'], queryFn: accountsApi.accounts })
   const totals = useQuery({ queryKey: ['portfolio-totals'], queryFn: dashboardApi.portfolioTotals })
   const currency = totals.data?.base_currency ?? null
   const declared = accounts.data?.accounts ?? []
-  const target = account ?? declared[0]?.id
+  const ids = useMemo(() => new Set(declared.map((entry) => entry.id)), [declared])
+  const ready = declared.length > 0
 
   const read = useMutation({
-    mutationFn: (next: { files: readonly File[]; account: string }) =>
-      dataApi.previewImport(next.files, next.account),
+    mutationFn: (next: readonly File[]) => dataApi.previewImport(next),
   })
   const preview: Preview | undefined = read.data
 
-  /** Read `next` again, all of them, under the answers standing now, with `change` applied. */
-  const reading = (next: readonly File[], change: { account?: string } = {}) => {
-    const into = change.account ?? target
-    if (into === undefined) return
+  /** Where each group of the reading goes, by `groupKey`: the owner's answer, else the preselection. */
+  const targets = useMemo(() => {
+    const found: Record<string, string | undefined> = {}
+    for (const group of preview?.accounts ?? []) {
+      const key = groupKey(group)
+      found[key] = routed[key] ?? preselected(group, ids, asked)
+    }
+    return found
+  }, [preview, routed, ids, asked])
+
+  /** Read `next` again, all of them: every answer about the last reading is dropped. */
+  const reading = (next: readonly File[]) => {
     setResolved({})
     setAmountsIn({})
+    setRouted({})
     setTab('all')
     setAll(false)
     if (next.length === 0) read.reset()
-    else read.mutate({ files: next, account: into })
+    else read.mutate(next)
   }
 
   const commit = useMutation({
@@ -159,25 +198,50 @@ export function ImportPreview({ account: asked }: { account?: string }) {
         skip.push('unknown_security')
       }
       if (rows.some((row) => row.status === 'unreadable')) skip.push('unreadable')
-      return dataApi.commitImport(token, associate, foreign, skip)
+      // A named group sent to the account of its own name needs no route.
+      const route: ImportRoute[] = []
+      for (const group of preview?.accounts ?? []) {
+        const to = targets[groupKey(group)]
+        if (to === undefined || to === group.name) continue
+        route.push(
+          group.name === null ? { file: group.files[0] ?? 0, to } : { name: group.name, to },
+        )
+      }
+      return dataApi.commitImport(token, associate, foreign, skip, route)
     },
     onSuccess: (receipt) => {
       // Every figure in the product is downstream of the ledger.
       void client.invalidateQueries()
-      toast.success(t('import.done', { count: receipt.imported }))
+      toast.success(
+        receipt.duplicate > 0
+          ? t('import.doneWithDuplicates', {
+              count: receipt.imported,
+              duplicate: receipt.duplicate,
+            })
+          : t('import.done', { count: receipt.imported }),
+      )
       void navigate({ to: '/ledger', search: {} })
+    },
+    onError: (error) => {
+      // The server no longer holds the reading: the files go back to the reader.
+      if (error instanceof ApiProblem && error.status === 404) {
+        setFiles([])
+        read.reset()
+        commit.reset()
+        setExpired(true)
+      }
     },
   })
 
   // Files chosen on the empty ledger arrive here already picked: read them as
-  // soon as an account is there to read them against.
+  // soon as there is an account to send them to.
   useEffect(() => {
-    if (target === undefined) return
+    if (!ready) return
     const handed = takeHandover()
     if (handed.length === 0) return
     setFiles(handed)
-    read.mutate({ files: handed, account: target })
-  }, [target, read.mutate])
+    read.mutate(handed)
+  }, [ready, read.mutate])
 
   const failure = oneFailure(readConditions({ queries: [accounts] }))
   if (failure !== null) return <Unreadable failure={failure} />
@@ -194,7 +258,7 @@ export function ImportPreview({ account: asked }: { account?: string }) {
     </Link>
   )
 
-  if (declared.length === 0) {
+  if (!ready) {
     return (
       <EmptyState
         title={t('import.noAccount.title')}
@@ -211,38 +275,21 @@ export function ImportPreview({ account: asked }: { account?: string }) {
   /** The files in hand become `next`, and are all read again. */
   const hold = (next: readonly File[]) => {
     setFiles(next)
+    setExpired(false)
     commit.reset()
     reading(next)
   }
 
-  // A file that names an account on its lines does not need the first account
-  // of the list standing in for the rest: until one is picked (or when only one
-  // exists) the control says so instead of quietly choosing.
-  const blank = preview?.has_accounts === true && account === undefined && declared.length > 1
-  const options = declared.map((entry) => ({ value: entry.id, label: entry.label ?? entry.id }))
-  const into = (
-    <FilterButton
-      label={t('import.into')}
-      options={blank ? [{ value: '', label: t('import.into.choose') }, ...options] : options}
-      value={blank ? '' : (target ?? '')}
-      onChange={(next) => {
-        if (next === '') return
-        setAccount(next)
-        if (files.length > 0) reading(files, { account: next })
-      }}
-    />
-  )
-
-  // Before any file: where it goes, and the door.
+  // Before any file: the door.
   if (files.length === 0) {
     return (
       <div className="space-y-6">
-        <div className="flex items-center justify-between gap-4">
-          {back}
-          <span className="flex items-center gap-1 text-sm text-muted-foreground">
-            {t('import.into')}&nbsp;{into}
-          </span>
-        </div>
+        <div className="flex items-center justify-between gap-4">{back}</div>
+        {expired ? (
+          <p role="alert" className="text-sm text-destructive">
+            {t('import.expired')}
+          </p>
+        ) : null}
         <UploadZone onFiles={hold} disabled={read.isPending} />
         <div>
           <FormatDocsButton />
@@ -294,13 +341,35 @@ export function ImportPreview({ account: asked }: { account?: string }) {
     )
   }
 
+  const options = declared.map((entry) => ({ value: entry.id, label: entry.label ?? entry.id }))
+  const filenames = preview.files.map((entry) => entry.filename)
+  /** What a group is called on the page: the name read, or its file's name. */
+  const groupName = (group: ImportPreviewAccount) =>
+    group.name ?? filenames[group.files[0] ?? 0] ?? ABSENT
+  const waiting = preview.accounts
+    .filter((group) => targets[groupKey(group)] === undefined)
+    .map(groupName)
+
   return (
     <Reading
       preview={preview}
       accountNames={Object.fromEntries(declared.map((a) => [a.id, a.label ?? a.id]))}
       fileList={fileList}
       back={back}
-      into={into}
+      groups={
+        <Groups
+          groups={preview.accounts}
+          name={groupName}
+          targets={targets}
+          options={options}
+          waiting={waiting}
+          disabled={busy}
+          onRoute={(key, to) => {
+            commit.reset()
+            setRouted((current) => ({ ...current, [key]: to }))
+          }}
+        />
+      }
       tab={tab}
       onTab={(next) => {
         setTab(next)
@@ -316,7 +385,7 @@ export function ImportPreview({ account: asked }: { account?: string }) {
         })
       }
       currency={currency}
-      needsAccount={blank && preview.unnamed_rows > 0}
+      waiting={waiting.length > 0}
       amountsIn={amountsIn}
       onAmountsIn={(symbol, next) => setAmountsIn((current) => ({ ...current, [symbol]: next }))}
       pending={busy}
@@ -327,12 +396,103 @@ export function ImportPreview({ account: asked }: { account?: string }) {
   )
 }
 
+/**
+ * « Comptes »: one ruled row per group of the reading — the account a statement
+ * names, or a file's unnamed lines — with where it is written. A group with no
+ * account yet holds the button back, and the sentence under the rows names it.
+ */
+function Groups({
+  groups,
+  name,
+  targets,
+  options,
+  waiting,
+  disabled,
+  onRoute,
+}: {
+  groups: readonly ImportPreviewAccount[]
+  name: (group: ImportPreviewAccount) => string
+  targets: Readonly<Record<string, string | undefined>>
+  options: readonly { value: string; label: string }[]
+  /** The names of the groups no account receives yet. */
+  waiting: readonly string[]
+  disabled: boolean
+  onRoute: (key: string, to: string) => void
+}) {
+  const { t } = useI18n()
+  const f = useFormatters()
+  if (groups.length === 0) return null
+  return (
+    <section aria-labelledby="import-groups" className="mt-6">
+      <h2 id="import-groups" className="text-sm font-medium">
+        {t('import.groups.title')}
+      </h2>
+      <ul aria-label={t('import.groups.title')} className="mt-2 flex flex-col border-t">
+        {groups.map((group) => {
+          const key = groupKey(group)
+          const to = targets[key]
+          const called = name(group)
+          const facts = [
+            t('import.lines', { count: group.rows }),
+            group.period
+              ? t('import.file.period', {
+                  from: f.date(group.period.from),
+                  to: f.date(group.period.to),
+                })
+              : null,
+          ].filter(Boolean)
+          return (
+            <li
+              key={key}
+              className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b py-2.5"
+            >
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <span className="min-w-0 truncate font-medium">{called}</span>
+                <span className="fig text-sm text-muted-foreground">{facts.join(' · ')}</span>
+              </span>
+              <span className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                {to === undefined && group.name !== null && !group.declared ? (
+                  <span className="text-muted-foreground">
+                    {t('import.groups.undeclared', { name: group.name })}
+                  </span>
+                ) : null}
+                <span className="text-muted-foreground">{t('import.groups.to')}</span>
+                <span className={cn(disabled && 'pointer-events-none opacity-60')}>
+                  <FilterButton
+                    label={t('import.groups.label', { group: called })}
+                    options={
+                      to === undefined
+                        ? [{ value: '', label: t('import.into.choose') }, ...options]
+                        : options
+                    }
+                    neutral=""
+                    value={to ?? ''}
+                    onChange={(next) => {
+                      if (next !== '') onRoute(key, next)
+                    }}
+                  />
+                </span>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      {waiting.length > 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">
+          {t('import.groups.waiting', { groups: waiting.join(', ') })}
+        </p>
+      ) : null}
+    </section>
+  )
+}
+
 interface ReadingProps {
   preview: Preview
   accountNames: Readonly<Record<string, string>>
   fileList: React.ReactNode
   back: React.ReactNode
-  into: React.ReactNode
+  /** The « Comptes » section: where each group of the reading goes. */
+  groups: React.ReactNode
   tab: Tab
   onTab: (tab: Tab) => void
   all: boolean
@@ -341,8 +501,8 @@ interface ReadingProps {
   resolved: Readonly<Record<string, string>>
   onResolve: (key: string, symbol: string) => void
   currency: string | null
-  /** Some lines name no account and none was picked to receive them. */
-  needsAccount: boolean
+  /** Some group has no account to receive it yet. */
+  waiting: boolean
   amountsIn: Readonly<Record<string, AmountsIn>>
   onAmountsIn: (symbol: string, next: AmountsIn) => void
   pending: boolean
@@ -356,7 +516,7 @@ function Reading({
   accountNames,
   fileList,
   back,
-  into,
+  groups,
   tab,
   onTab,
   all,
@@ -364,7 +524,7 @@ function Reading({
   resolved,
   onResolve,
   currency,
-  needsAccount,
+  waiting,
   amountsIn,
   onAmountsIn,
   pending,
@@ -410,7 +570,7 @@ function Reading({
           <Button
             type="button"
             variant="primary"
-            disabled={pending || importing === 0 || needsAccount || blocked}
+            disabled={pending || importing === 0 || waiting || blocked}
             onClick={onCommit}
           >
             {t('import.commit', { count: importing })}
@@ -418,21 +578,19 @@ function Reading({
         </div>
       </div>
       <div className="mt-4">{fileList}</div>
-      <Blocking blocking={preview.blocking} filenames={filenames} />
-      {needsAccount ? (
-        <p className="mt-4 text-sm text-muted-foreground">{t('import.unnamed.pick')}</p>
+      {groups}
+      {error ? (
+        <p role="alert" className="mt-4 text-sm text-destructive">
+          {problemSentence(t, error)}
+        </p>
       ) : null}
+      <Blocking blocking={preview.blocking} filenames={filenames} />
       <CurrencyQuestion
         preview={preview}
         amountsIn={amountsIn}
         onAmountsIn={onAmountsIn}
         disabled={pending}
       />
-      {error ? (
-        <p role="alert" className="mt-4 text-sm text-destructive">
-          {problemSentence(t, error)}
-        </p>
-      ) : null}
 
       <div className="mt-5 flex flex-wrap items-end justify-between gap-x-4 border-b">
         <div className="max-w-full min-w-0 overflow-x-auto">
@@ -461,11 +619,6 @@ function Reading({
               })),
             ]}
           />
-        </div>
-        <div className="flex items-center gap-5 pb-3">
-          <span className="flex items-center gap-1 text-sm text-muted-foreground">
-            {t(preview.has_accounts ? 'import.intoUnnamed' : 'import.into')}&nbsp;{into}
-          </span>
         </div>
       </div>
 
