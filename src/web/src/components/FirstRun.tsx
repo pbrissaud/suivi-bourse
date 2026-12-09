@@ -109,6 +109,19 @@ function markLeft(): void {
   }
 }
 
+/**
+ * The flag is the browser's, not the install's: a reset (or a reinstall on the
+ * same address) leaves it behind (#1795). An install without a currency has
+ * never been left by this reader, so a standing walk forgets it.
+ */
+function forgetLeft(): void {
+  try {
+    localStorage.removeItem(LEFT_KEY)
+  } catch {
+    // Private mode: nothing was remembered.
+  }
+}
+
 /** The languages the selector offers, each named in itself. */
 const LANGUAGES: readonly { value: Language; label: string }[] = [
   { value: 'fr', label: 'Français' },
@@ -165,6 +178,10 @@ export function FirstRun() {
   }, [inUse])
 
   if (stands && !walking) setWalking(true)
+  if (stands && left) setLeft(false)
+  useEffect(() => {
+    if (stands) forgetLeft()
+  }, [stands])
   if (!walking && probing && !left && emptyInstall) {
     setWalking(true)
     setPassage('history')
