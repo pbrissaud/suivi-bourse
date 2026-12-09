@@ -20,8 +20,10 @@
  * there are imported, so a new broker is one validation. The page therefore
  * works on an instance that holds nothing but `default`.
  * Changing where a group goes does **not** read the files again: the preview
- * judged each group as its own account, and the commit judges again with the
- * routing applied (an oversell once two groups share an account is its `409`).
+ * judged each group as its own account, and the held reading is replayed with
+ * the routing applied (`POST /api/events/import/check`, #1793), so a sale sent
+ * to the account that holds the shares is no longer refused, and two groups
+ * that together oversell one account are. The commit judges again the same way.
  * The set of files is what reads again: adding or removing one reads them all,
  * since the server holds no import and a line may repeat another file's
  * (#1773). Resolutions and routes are dropped with the reading they were about.
@@ -42,7 +44,7 @@
  * carrying its own Issue: nothing hides behind a sideways scroll.
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ArrowLeft, Plus, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
@@ -236,12 +238,61 @@ export function ImportPreview({ account: asked }: { account?: string }) {
     else read.mutate(next)
   }
 
-  const commit = useMutation({
-    mutationFn: async (token: string) => {
-      const associate: ImportResolution[] = Object.entries(resolved).map(([key, security]) => {
+  /** The tickers the owner gave, as the commit (and the check) carry them. */
+  const associate = useMemo<ImportResolution[]>(
+    () =>
+      Object.entries(resolved).map(([key, security]) => {
         const [file, row] = key.split(':').map(Number)
         return { file, row, security }
-      })
+      }),
+    [resolved],
+  )
+
+  /**
+   * Where the groups go, as `route`: a named group sent to the account of its
+   * own name needs none. A group sent to « Nouveau compte » goes to the id its
+   * block holds; `checked` leaves it out while that id is not one to create.
+   */
+  const routing = useMemo(() => {
+    const route: ImportRoute[] = []
+    const checked: ImportRoute[] = []
+    for (const group of preview?.accounts ?? []) {
+      const key = groupKey(group)
+      const target = targets[key]
+      const created = target === NEW_ACCOUNT ? creations[key] : undefined
+      const to = created ? created.draft.id.trim() : target
+      if (to === undefined || to === group.name) continue
+      const item: ImportRoute =
+        group.name === null ? { file: group.files[0] ?? 0, to } : { name: group.name, to }
+      route.push(item)
+      if (to !== '' && (created === undefined || created.problem === null)) checked.push(item)
+    }
+    return { route, checked }
+  }, [preview, targets, creations])
+
+  /**
+   * The preview replays each group as its own account; once the owner routes
+   * one elsewhere (or names a security), the server replays the reading again
+   * that way, and its `blocking` is the one said and obeyed (#1793).
+   */
+  const rerouted = routing.checked.length > 0 || associate.length > 0
+  const check = useQuery({
+    queryKey: ['import-check', preview?.token, routing.checked, associate],
+    queryFn: () => dataApi.checkImport(preview?.token ?? '', routing.checked, associate),
+    enabled: preview !== undefined && rerouted,
+    placeholderData: keepPreviousData,
+    retry: false,
+    staleTime: Infinity,
+  })
+  const blocking = !rerouted
+    ? preview?.blocking
+    : check.isError
+      ? preview?.blocking
+      : check.data?.blocking
+  const checking = rerouted && (check.isFetching || check.data === undefined) && !check.isError
+
+  const commit = useMutation({
+    mutationFn: async (token: string) => {
       const foreign: ImportAmountsIn[] = (preview?.foreign_lines ?? []).map((line) => ({
         symbol: line.symbol,
         currency: line.currency,
@@ -271,18 +322,7 @@ export function ImportPreview({ account: asked }: { account?: string }) {
           ...(draft.openedOn === '' ? {} : { opened_on: draft.openedOn }),
         }
       })
-      // A named group sent to the account of its own name needs no route.
-      const route: ImportRoute[] = []
-      for (const group of preview?.accounts ?? []) {
-        const key = groupKey(group)
-        const target = targets[key]
-        const to = target === NEW_ACCOUNT ? creations[key]?.draft.id.trim() : target
-        if (to === undefined || to === group.name) continue
-        route.push(
-          group.name === null ? { file: group.files[0] ?? 0, to } : { name: group.name, to },
-        )
-      }
-      return dataApi.commitImport(token, associate, foreign, skip, route, create)
+      return dataApi.commitImport(token, associate, foreign, skip, routing.route, create)
     },
     onSuccess: (receipt) => {
       // Every figure in the product is downstream of the ledger.
@@ -467,7 +507,8 @@ export function ImportPreview({ account: asked }: { account?: string }) {
         })
       }
       currency={currency}
-      waiting={waiting.length > 0 || invalid}
+      blocking={blocking ?? preview.blocking}
+      waiting={waiting.length > 0 || invalid || checking}
       amountsIn={amountsIn}
       onAmountsIn={(symbol, next) => setAmountsIn((current) => ({ ...current, [symbol]: next }))}
       pending={busy}
@@ -676,7 +717,9 @@ interface ReadingProps {
   resolved: Readonly<Record<string, string>>
   onResolve: (key: string, symbol: string) => void
   currency: string | null
-  /** Some group has no account to receive it yet. */
+  /** What would refuse the write, with the groups routed where the owner sent them. */
+  blocking: readonly ImportBlocking[]
+  /** Some group has no account to receive it yet, or the routing is being checked. */
   waiting: boolean
   amountsIn: Readonly<Record<string, AmountsIn>>
   onAmountsIn: (symbol: string, next: AmountsIn) => void
@@ -699,6 +742,7 @@ function Reading({
   resolved,
   onResolve,
   currency,
+  blocking,
   waiting,
   amountsIn,
   onAmountsIn,
@@ -718,7 +762,7 @@ function Reading({
   // The file of each line is named once there is more than one to tell apart.
   const filenames = preview.files.map((entry) => entry.filename)
   const named = preview.files.length > 1 ? filenames : null
-  const blocked = preview.blocking.length > 0
+  const blocked = blocking.length > 0
   const statuses = (['new', 'duplicate', 'unknown_security', 'unreadable'] as const).filter(
     (status) => preview.counts[status] > 0,
   )
@@ -759,7 +803,7 @@ function Reading({
           {problemSentence(t, error)}
         </p>
       ) : null}
-      <Blocking blocking={preview.blocking} filenames={filenames} />
+      <Blocking blocking={blocking} filenames={filenames} />
       <CurrencyQuestion
         preview={preview}
         amountsIn={amountsIn}

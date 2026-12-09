@@ -195,6 +195,10 @@ export function defaultHandlers() {
     // mistake it for the table's.
     http.delete(ROUTES.events, () => HttpResponse.json({ events_removed: 7 })),
 
+    // The import's replay with the routing applied (#1793): nothing refuses
+    // by default, so a test about a refusal says its own.
+    http.post(ROUTES.eventsImportCheck, () => HttpResponse.json({ blocking: [] })),
+
     // The dry run behind the event sheet's effect line: the same figures for
     // every body, so a test that cares overrides it with its own.
     http.post(ROUTES.eventsPreview, () =>

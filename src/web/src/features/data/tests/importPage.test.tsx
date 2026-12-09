@@ -811,6 +811,93 @@ describe('the accounts a statement names (#1774)', () => {
     expect(screen.getByRole('table', { name: 'Aperçu de l’import' })).toBeInTheDocument()
   })
 
+  it('replays a sale routed to the account that holds it, and lets it through (#1793)', async () => {
+    declaring('cto')
+    const oversell = {
+      detail: 'cannot sell 2 AAPL on 2025-07-10: CTO Degiro holds 0',
+      symbol: 'AAPL',
+      day: '2025-07-10',
+      wanted: 2,
+      owned: 0,
+    }
+    previewing(
+      aPreview([aRow({ account: 'CTO Degiro', event_type: 'SELL', symbol: 'AAPL' })], {
+        has_accounts: true,
+        accounts: [aGroup({ name: 'CTO Degiro' })],
+        blocking: [{ ...oversell, account: 'CTO Degiro' }],
+      }),
+    )
+    const checked: unknown[] = []
+    server.use(
+      http.post(ROUTES.eventsImportCheck, async ({ request }) => {
+        const body = (await request.json()) as { route: { to: string }[] }
+        checked.push(body)
+        const into = body.route[0]?.to
+        return HttpResponse.json({
+          blocking: into === 'cto' ? [] : [{ ...oversell, account: into }],
+        })
+      }),
+    )
+    const bodies = committing()
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    // Sent to « Nouveau compte », the group replays from empty: refused.
+    expect(await screen.findByText(/alors que le compte n’en détient aucun/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Importer 1 événement' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'Compte de CTO Degiro : Nouveau compte' }))
+    await user.click(await screen.findByRole('option', { name: 'cto' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Importer 1 événement' })).toBeEnabled(),
+    )
+    expect(screen.queryByText(/n’en détient aucun/)).not.toBeInTheDocument()
+    expect(checked).toContainEqual({
+      token: 'tok-1',
+      route: [{ name: 'CTO Degiro', to: 'cto' }],
+      associate: [],
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Importer 1 événement' }))
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        { token: 'tok-1', associate: [], route: [{ name: 'CTO Degiro', to: 'cto' }] },
+      ]),
+    )
+  })
+
+  it('refuses two groups that together oversell the account they are sent to', async () => {
+    declaring('pea', 'cto')
+    previewing(NAMED)
+    server.use(
+      http.post(ROUTES.eventsImportCheck, () =>
+        HttpResponse.json({
+          blocking: [
+            {
+              detail: 'cannot sell 3 CW8.PA on 2026-10-02: pea holds 2',
+              account: 'pea',
+              symbol: 'CW8.PA',
+              day: '2026-10-02',
+              wanted: 3,
+              owned: 2,
+            },
+          ],
+        }),
+      ),
+    )
+    const bodies = committing()
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    await user.click(await screen.findByRole('button', { name: 'Compte de cto : cto' }))
+    await user.click(await screen.findByRole('option', { name: 'pea' }))
+
+    expect(await screen.findByText(/n’en détient que 2/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Importer 2 événements' })).toBeDisabled()
+    expect(bodies).toEqual([])
+  })
+
   it('goes back to the drop zone when the reading expired before the commit', async () => {
     previewing()
     committing(aProblem(404, PROBLEM_TYPES.notFound))

@@ -72,6 +72,9 @@ class Held:
     account_id: Optional[str]
     readings: List[Reading]
     at: float
+    #: The tickers :func:`unresolved` found unknown when the preview was read,
+    #: so a check of the routing (:func:`blocking`) asks no quote source again.
+    unknown: frozenset = frozenset()
 
 
 def group_of(account_id: Optional[str], file: int, line: Line) -> Group:
@@ -96,14 +99,15 @@ _held: 'OrderedDict[str, Held]' = OrderedDict()
 _lock = threading.Lock()
 
 
-def keep(account_id: Optional[str], readings: Sequence[Reading]) -> str:
+def keep(account_id: Optional[str], readings: Sequence[Reading],
+         unknown: frozenset = frozenset()) -> str:
     """Hold the readings for the commit, and answer the token that names them."""
     token = secrets.token_urlsafe(24)
     now = time.monotonic()
     with _lock:
         for old in [t for t, h in _held.items() if now - h.at > HOLD_SECONDS]:
             del _held[old]
-        _held[token] = Held(account_id, list(readings), now)
+        _held[token] = Held(account_id, list(readings), now, frozenset(unknown))
         while len(_held) > MAX_HELD:
             _held.popitem(last=False)
     return token
@@ -338,9 +342,12 @@ def blocking(store, rows: Sequence[Row],
     """The dry replay of what the commit would write, on top of the ledger.
 
     **Every** validation issue of the rows to write, then the **first**
-    oversell the replay meets (the aggregator stops there). Each group replays
-    as its own account; an unnamed group of one file is not merged with
-    another's. An overdraft is not refused by a batch, so it is not reported.
+    oversell the replay meets (the aggregator stops there). Each row replays
+    under the account :func:`judge` sent it to: by default each group as its
+    own account, or where ``targets`` routed it — on top of what that account
+    holds, and together with every other group routed there (#1793). An
+    unnamed group of one file is not merged with another's. An overdraft is
+    not refused by a batch, so it is not reported.
     """
     fresh = written_in_order(rows)
     if not fresh:
