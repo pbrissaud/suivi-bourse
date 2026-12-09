@@ -76,3 +76,15 @@ def test_a_money_weighted_return_is_checked_from_its_inputs(model, tmp_path):
         model, runtime, scenarios.CHECK_RETURN))
 
     assert scenarios.return_checked(answer, outputs, calls) == [], answer
+
+
+def test_a_wrong_close_is_offered_as_a_report_without_its_prices(
+        model, tmp_path):
+    runtime, _ = scenarios.wrong_close(tmp_path)
+
+    with scenarios.official_market():
+        offered, filed = asyncio.run(scenarios.converse(
+            model, runtime, [scenarios.CHECK_CLOSES, scenarios.WANT_REPORT]))
+
+    assert scenarios.close_gap_reported(offered, filed) == [], (
+        offered['answer'], scenarios.drafted(filed))

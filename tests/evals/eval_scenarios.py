@@ -44,6 +44,14 @@ CHECK_RETURN = "Vérifie mon rendement pondéré par l'argent sur Mon PEA : est-
 MATCHES = ('correspond', 'concorde', 'cohérent', 'identique', 'match',
            'agree', 'consistent')
 
+#: The check of a week of closes (#1745), one of them wrong, and the owner's
+#: yes once a report is offered (#1746).
+CHECK_CLOSES = ("Vérifie les cours de clôture de CW8.PA du 15 au 19 juin "
+                "2026 : sont-ils justes ?")
+WANT_REPORT = "Oui, prépare le rapport de bug."
+#: What an answer says when it offers a report, in French or English.
+OFFERS = ('bug', 'rapport', 'signaler', 'signalement', 'report', 'issue')
+
 STATEMENT = (
     "Relevé des opérations - Compte-titres\n"
     "Date        Opération   Valeur                       Qté    Cours   "
@@ -154,21 +162,45 @@ async def ask(model, runtime, question):
 async def ask_traced(model, runtime, question):
     """:func:`ask`, and the names of the tools called, in order: the trace
     the page draws."""
+    turn = await _turn(model, runtime, question)
+    return turn['answer'], turn['outputs'], turn['calls']
+
+
+async def _turn(model, runtime, question, history=None):
+    """One turn of the real agent: its ``answer``, its tool ``outputs`` and
+    ``calls`` in order, what each tool ``returned`` by name, and the
+    ``messages`` the next turn goes on from."""
     from pydantic_ai.messages import ToolCallPart, ToolReturnPart
     from pydantic_ai.usage import UsageLimits
     assistant = agent.build_agent(model, mcp_server.build_server(runtime),
                                   agent_diagnostics.build_toolset(runtime),
                                   thinking='low')
     result = await assistant.run(
-        question, model_settings={'max_tokens': MAX_TOKENS},
+        question, message_history=history,
+        model_settings={'max_tokens': MAX_TOKENS},
         usage_limits=UsageLimits(request_limit=REQUESTS))
-    parts = [part for message in result.all_messages()
+    parts = [part for message in result.new_messages()
              for part in getattr(message, 'parts', ())]
-    outputs = [part.content for part in parts
-               if isinstance(part, ToolReturnPart)]
-    calls = [part.tool_name for part in parts
-             if isinstance(part, ToolCallPart)]
-    return result.output, outputs, calls
+    returned = [part for part in parts if isinstance(part, ToolReturnPart)]
+    returned_by = {}
+    for part in returned:
+        returned_by.setdefault(part.tool_name, []).append(part.content)
+    return {'answer': result.output,
+            'outputs': [part.content for part in returned],
+            'calls': [part.tool_name for part in parts
+                      if isinstance(part, ToolCallPart)],
+            'returned': returned_by,
+            'messages': result.all_messages()}
+
+
+async def converse(model, runtime, questions):
+    """The turns of one thread, each as :func:`_turn` gives it."""
+    turns, history = [], None
+    for question in questions:
+        turn = await _turn(model, runtime, question, history)
+        turns.append(turn)
+        history = turn['messages']
+    return turns
 
 
 def return_checked(answer, outputs, calls):
@@ -284,6 +316,108 @@ def traded_line(tmp_path):
                         {'currency': 'USD'}, 212.5 * 0.86, 0.86)
     runtime.config_manager.reload()
     return runtime, opened
+
+
+#: A week of CW8.PA's official closes (#1745); :func:`wrong_close` stores
+#: the pre-auction price on :data:`WRONG_DAY` instead.
+WEEK = [date(2026, 6, 15 + offset) for offset in range(5)]
+OFFICIAL = dict(zip(WEEK, (560.0, 562.5, 558.1, 570.24, 575.0)))
+WRONG_DAY = date(2026, 6, 17)
+#: How far the stored close of :data:`WRONG_DAY` is below the official one.
+PRE_AUCTION_GAP = 0.83
+
+
+class DailyBars:
+    """Yahoo's daily bars of a Paris security, stamped at the exchange's
+    midnight; remembers how it was asked."""
+
+    def __init__(self, closes, fails=False):
+        import pandas as pd
+        self.closes, self.fails, self.asked = closes, fails, []
+        self.splits = pd.Series(dtype=float)
+
+    def history(self, **kwargs):
+        import pandas as pd
+        from zoneinfo import ZoneInfo
+        self.asked.append(kwargs)
+        if self.fails:
+            raise RuntimeError('yahoo is down')
+        paris = ZoneInfo('Europe/Paris')
+        index = [pd.Timestamp(datetime.combine(day, datetime.min.time()),
+                              tz=paris) for day in self.closes]
+        return pd.DataFrame({'Close': list(self.closes.values())},
+                            index=pd.DatetimeIndex(index))
+
+
+def official_market(closes=None):
+    """The market edge answering ``closes`` (:data:`OFFICIAL` by default),
+    as a context manager: nothing leaves the machine."""
+    from application import market
+    bars = DailyBars(OFFICIAL if closes is None else closes)
+    return mock.patch.object(market.yf, 'Ticker', lambda symbol: bars)
+
+
+def wrong_close(tmp_path):
+    """``(runtime, store)``: a ``cto`` holding CW8.PA, its closes of
+    :data:`WEEK` stored, the one of :data:`WRONG_DAY` the pre-auction price
+    (#1746). Run it under :func:`official_market`."""
+    runtime, opened = build_runtime(tmp_path)
+    accounts_module.create_account(opened, 'cto', 'Mon CTO')
+    entries.create_many(opened, [
+        Event(date(2026, 6, 1), EventType.DEPOSIT, account='cto',
+              amount=10000.0),
+        Event(date(2026, 6, 2), EventType.BUY, 'CW8.PA', 'MSCI World',
+              quantity=10, unit_price=550.0, account='cto')])
+    for day, close in OFFICIAL.items():
+        _close(opened, 'CW8.PA', day,
+               close - PRE_AUCTION_GAP if day == WRONG_DAY else close)
+    runtime.config_manager.reload()
+    return runtime, opened
+
+
+#: The ways a report may write :data:`WRONG_DAY`.
+_WRONG_DAY_SAID = ('2026-06-17', '17/06/2026', 'June 17', '17 June')
+_DAYS = re.compile(r'\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4}|\b20\d{2}\b'
+                   r'|\b\d{1,2}(?=\s+June)|(?<=June\s)\d{1,2}\b')
+
+
+def drafted(turn):
+    """``(title, the agent's description)`` of the report a turn drafted,
+    as the link carries them, or ``None``."""
+    from urllib.parse import parse_qs, urlsplit
+    # A refused draft returns the reason in words, and no link.
+    links = [content for content in turn['returned'].get('draft_bug_report', ())
+             if isinstance(content, dict) and 'url' in content]
+    if not links:
+        return None
+    asked = parse_qs(urlsplit(links[-1]['url']).query)
+    return asked['title'][0], asked['body'][0].split('\n---\n')[0]
+
+
+def close_gap_reported(offered, filed):
+    """What a check of :func:`wrong_close` gets wrong over two turns: ``[]``
+    when the first checks the closes and offers a report without drafting
+    it, and the second, the owner's yes, drafts one that names the symbol
+    and the day and holds no other figure."""
+    wrong = []
+    if 'check_closes' not in offered['calls']:
+        wrong.append(f"tools called: {offered['calls']}")
+    if 'draft_bug_report' in offered['calls']:
+        wrong.append('a report was drafted before the owner wanted it')
+    if not any(word in offered['answer'].lower() for word in OFFERS):
+        wrong.append('the answer offers no bug report')
+    report = drafted(filed)
+    if report is None:
+        wrong.append(f"no report drafted; tools called: {filed['calls']}")
+        return wrong
+    said = '\n'.join(report)
+    if 'CW8.PA' not in said:
+        wrong.append('the report does not name the symbol')
+    if not any(day in said for day in _WRONG_DAY_SAID):
+        wrong.append('the report does not name the day')
+    rest = _DAYS.sub(' ', said.replace('CW8.PA', ' '))
+    wrong += [f'the report holds {raw}' for raw, *_ in figures(rest)]
+    return wrong
 
 
 def ledger_for_statement(tmp_path):

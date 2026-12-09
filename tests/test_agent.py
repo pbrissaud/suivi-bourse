@@ -136,6 +136,15 @@ def test_the_prompt_says_to_check_the_closes_behind_a_doubt():
     assert 'name the day and the symbol of any gap' in agent.SYSTEM_PROMPT
 
 
+def test_the_prompt_offers_a_report_when_a_check_finds_a_gap():
+    assert ('When a recomputed figure does not match beyond the stated '
+            'tolerance, or `check_closes` reports a gap, say so plainly and '
+            'offer a bug report') in agent.SYSTEM_PROMPT
+    assert ('once the owner wants it, draft it with `draft_bug_report`, '
+            'naming the figure, or the symbol and the day, never a price or '
+            'an amount') in agent.SYSTEM_PROMPT
+
+
 def test_the_prompt_says_the_agent_computes_only_through_the_calculator():
     """#1742: the rule was « you never compute »; a check needs a calculator,
     and only that one."""
