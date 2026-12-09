@@ -227,15 +227,19 @@ def read(store, account: Optional[str], today: date) -> Dict[str, Any]:
 _LINE_EVENTS = (EventType.BUY, EventType.SELL, EventType.GRANT)
 
 
+def _on_line(event, account: str) -> bool:
+    """Whether ``event`` is a BUY, SELL or GRANT of ``account``."""
+    return ((event.account or DEFAULT_ACCOUNT) == account and
+            event.event_type in _LINE_EVENTS)
+
+
 def _line_events(events, account: str, symbol: str) -> List[Dict[str, Any]]:
     """The line's BUY, SELL and GRANT rows, in the order they are replayed."""
     return [{'day': event.date, 'type': event.event_type.value,
              'quantity': event.quantity, 'unit_price': event.unit_price,
              'fee': event.fee or 0.0}
             for event in events
-            if (event.account or DEFAULT_ACCOUNT) == account
-            and event.symbol == symbol
-            and event.event_type in _LINE_EVENTS]
+            if _on_line(event, account) and event.symbol == symbol]
 
 
 def read_line(store, account: str, symbol: str) -> Dict[str, Any]:
@@ -249,9 +253,7 @@ def read_line(store, account: str, symbol: str) -> Dict[str, Any]:
     owner = scope.account
     events = ledger.read_events(store)
     held = sorted({event.symbol for event in events
-                   if (event.account or DEFAULT_ACCOUNT) == owner
-                   and event.symbol
-                   and event.event_type in _LINE_EVENTS})
+                   if _on_line(event, owner) and event.symbol})
     wanted = symbol.strip().casefold()
     match = next((name for name in held if name.casefold() == wanted), None)
     if match is None:
