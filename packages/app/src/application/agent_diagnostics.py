@@ -124,7 +124,7 @@ Use it for a real defect of the app (a job that fails through no fault of \
 the installation, a wrong figure, an error in the journal), not for a \
 configuration question, a market that is closed or a ticker the market does \
 not know. Read `get_system_status` first, and `read_logs` when it helps, so \
-the report says what fails.
+the report says what fails. A check that does not match is such a defect: a figure recomputed with `calculate` that differs from the app's beyond the stated tolerance, or a gap `check_closes` reports. Name the figure, or the symbol and the day (*Stored close of SAN.PA on 2026-11-14 differs from the market's official close*), and leave out both prices, both figures and the size of the gap.
 
 - `title`: what is broken, in English, on one line of at most \
 {bug_report.TITLE_MAX} characters.

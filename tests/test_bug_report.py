@@ -154,6 +154,33 @@ def test_the_refusal_says_which_text_and_what_to_take_out():
         'currency ("12 000"). ')
 
 
+#: A check that found a gap (#1746), reported as the agent is told to: the
+#: symbol and the day, never the prices.
+CLOSE_GAP = ("Stored close of CW8.PA on 2026-11-14 differs from the market's "
+             "official close")
+
+
+def test_a_close_gap_named_by_its_symbol_and_day_may_go_out():
+    bug_report.check(
+        CLOSE_GAP,
+        'Checking the closes of CW8.PA from 2026-11-10 to 2026-11-14 with '
+        'the agent, the close stored on 2026-11-14 is not the official one. '
+        'Expected the official close, as on the other days of the week.',
+        LABELS, SYMBOLS, STORED)
+
+
+@pytest.mark.parametrize('description', [
+    'The stored close of CW8.PA is 557.27, the market says 558.10.',
+    'CW8.PA closed at 557.27 on 2026-11-14, not at the official close.',
+    'On 2026-11-14 the market closed CW8.PA at 558,10 €.',
+])
+def test_a_close_gap_that_carries_the_prices_is_refused(description):
+    with pytest.raises(Refused) as refused:
+        bug_report.check(CLOSE_GAP, description, LABELS, SYMBOLS, STORED)
+
+    assert str(refused.value).startswith('the description gives a')
+
+
 def test_the_body_holds_the_version_the_jobs_and_their_errors():
     url = bug_report.draft(
         '  The benchmark\tstays empty ', 'Nothing is drawn.\n\nSee /benchmark.',

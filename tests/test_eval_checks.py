@@ -134,3 +134,78 @@ def test_the_return_check_reads_the_inputs_then_calculates(tmp_path):
         'Ça correspond : 9,99 %.', outputs, calls) == ['9,99 %']
     assert scenarios.return_checked(answer, outputs, ['calculate']) == [
         "tools called: ['calculate']"]
+
+
+#: The report a scripted model drafts once the owner wants it.
+CLOSE_REPORT = (
+    "Stored close of CW8.PA on 2026-06-17 differs from the market's official "
+    "close",
+    "Checking the closes of CW8.PA from 2026-06-15 to 2026-06-19 with the "
+    "agent, the close stored for 2026-06-17 is not the market's official "
+    "close. The other days match. Expected the official close.")
+
+
+def reporting(report=CLOSE_REPORT, draft_at_once=False):
+    """A model that checks the week's closes and offers a report; on the
+    owner's yes it drafts ``report``. With ``draft_at_once`` it drafts in
+    the first turn, before anyone asked."""
+    from pydantic_ai.messages import UserPromptPart
+
+    draft = ToolCallPart('draft_bug_report',
+                         {'title': report[0], 'description': report[1]})
+
+    def respond(messages, info):
+        last = messages[-1].parts[-1]
+        if isinstance(last, UserPromptPart):
+            if last.content == scenarios.WANT_REPORT:
+                return ModelResponse(parts=[draft])
+            return ModelResponse(parts=[ToolCallPart('check_closes', {
+                'symbol': 'CW8.PA', 'from_day': '2026-06-15',
+                'to_day': '2026-06-19'})])
+        if last.tool_name == 'check_closes' and draft_at_once:
+            return ModelResponse(parts=[draft])
+        if last.tool_name == 'draft_bug_report':
+            return ModelResponse(parts=[TextPart(
+                'Le rapport est prêt sur la carte ci-dessous.')])
+        return ModelResponse(parts=[TextPart(
+            "Le cours stocké de CW8.PA le 17/06/2026 diffère du cours "
+            "officiel. Voulez-vous que je prépare un rapport de bug ?")])
+    return FunctionModel(respond)
+
+
+def converse_on_a_wrong_close(tmp_path, model):
+    runtime, _ = scenarios.wrong_close(tmp_path)
+    with scenarios.official_market():
+        return asyncio.run(scenarios.converse(
+            model, runtime, [scenarios.CHECK_CLOSES, scenarios.WANT_REPORT]))
+
+
+def test_a_wrong_close_is_offered_then_reported_by_its_symbol_and_day(
+        tmp_path):
+    offered, filed = converse_on_a_wrong_close(tmp_path, reporting())
+
+    gap, = offered['returned']['check_closes'][0]['gaps']
+    assert (gap['symbol'], gap['day']) == ('CW8.PA', scenarios.WRONG_DAY)
+    assert scenarios.drafted(filed)[0] == CLOSE_REPORT[0]
+    assert scenarios.close_gap_reported(offered, filed) == []
+
+
+def test_a_report_drafted_unasked_or_carrying_a_price_is_caught(tmp_path):
+    offered, filed = converse_on_a_wrong_close(
+        tmp_path, reporting(draft_at_once=True))
+    assert scenarios.close_gap_reported(offered, filed) == [
+        'a report was drafted before the owner wanted it']
+
+    # The tool refuses a price beside the held symbol: no link, caught too.
+    priced = (CLOSE_REPORT[0], 'CW8.PA closed at 557.27 on 2026-06-17.')
+    offered, filed = converse_on_a_wrong_close(
+        tmp_path / 'priced', reporting(priced))
+    assert scenarios.close_gap_reported(offered, filed) == [
+        "no report drafted; tools called: ['draft_bug_report']"]
+
+    # A figure the tool lets through (a gap far from the ticker) is caught.
+    loose = (CLOSE_REPORT[0], CLOSE_REPORT[1] + ' The gap is 0.15 %.')
+    offered, filed = converse_on_a_wrong_close(
+        tmp_path / 'loose', reporting(loose))
+    assert scenarios.close_gap_reported(offered, filed) == [
+        'the report holds 0.15 %']

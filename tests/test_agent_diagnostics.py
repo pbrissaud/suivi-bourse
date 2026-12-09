@@ -812,33 +812,11 @@ def test_a_store_that_cannot_answer_says_the_line_s_inputs_are_unknown(
 # --- check_closes (#1745) -----------------------------------------------------
 
 #: A week of sessions, the store's and the market's, in euros.
-WEEK = [date(2026, 6, 15 + offset) for offset in range(5)]
-OFFICIAL = dict(zip(WEEK, (560.0, 562.5, 558.1, 570.24, 575.0)))
+WEEK, OFFICIAL = scenarios.WEEK, scenarios.OFFICIAL
 #: The day the fixture stores the pre-auction price, not the close.
-WRONG_DAY = date(2026, 6, 17)
+WRONG_DAY = scenarios.WRONG_DAY
 CHECKED_ON = date(2026, 6, 22)
-
-
-class _Daily:
-    """Yahoo's daily bars of a Paris security, stamped at the exchange's
-    midnight; remembers how it was asked."""
-
-    def __init__(self, closes, fails=False):
-        import pandas as pd
-        self.closes, self.fails, self.asked = closes, fails, []
-        self.splits = pd.Series(dtype=float)
-
-    def history(self, **kwargs):
-        import pandas as pd
-        from zoneinfo import ZoneInfo
-        self.asked.append(kwargs)
-        if self.fails:
-            raise RuntimeError('yahoo is down')
-        paris = ZoneInfo('Europe/Paris')
-        index = [pd.Timestamp(datetime.combine(day, datetime.min.time()),
-                              tz=paris) for day in self.closes]
-        return pd.DataFrame({'Close': list(self.closes.values())},
-                            index=pd.DatetimeIndex(index))
+_Daily = scenarios.DailyBars
 
 
 def stored_week(tmp_path, wrong=True):

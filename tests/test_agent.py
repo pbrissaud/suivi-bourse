@@ -136,6 +136,15 @@ def test_the_prompt_says_to_check_the_closes_behind_a_doubt():
     assert 'name the day and the symbol of any gap' in agent.SYSTEM_PROMPT
 
 
+def test_the_prompt_offers_a_report_when_a_check_finds_a_gap():
+    assert ('When a recomputed figure does not match beyond the stated '
+            'tolerance, or `check_closes` reports a gap, say so plainly and '
+            'offer a bug report') in agent.SYSTEM_PROMPT
+    assert ('once the owner wants it, draft it with `draft_bug_report`, '
+            'naming the figure, or the symbol and the day, never a price or '
+            'an amount') in agent.SYSTEM_PROMPT
+
+
 def test_the_prompt_says_the_agent_computes_only_through_the_calculator():
     """#1742: the rule was « you never compute »; a check needs a calculator,
     and only that one."""
@@ -381,10 +390,16 @@ def test_the_prompt_changed_by_one_clause_only():
     language rule, which yields to the owner's text, and #1740 stretches it to
     a sentence before a tool call, and #1742 lets the agent compute through
     `calculate` only, and #1743 adds the check of the money-weighted return,
-    and #1745 the check of the closes, and #1744 the check of a line, and not
-    a byte more."""
+    and #1745 the check of the closes, and #1744 the check of a line, and
+    #1746 the report offered on a gap, and not a byte more."""
     import hashlib
     before = agent.SYSTEM_PROMPT.replace(
+        "When a recomputed figure does not match beyond the stated "
+        "tolerance, or `check_closes` reports a gap, say so plainly and offer "
+        "a bug report; once the owner wants it, draft it with "
+        "`draft_bug_report`, naming the figure, or the symbol and the day, "
+        "never a price or an amount. ",
+        "").replace(
         "When the owner asks whether the cost, the realised gain or the value "
         "of a line is right, read `get_line_inputs`, list the purchases and "
         "sales it gives, replay its method with `calculate` (for a value, the "
