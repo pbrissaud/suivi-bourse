@@ -433,6 +433,18 @@ export interface ImportCommitReceipt {
  */
 export type ImportRoute = { name: string; to: string } | { file: number; to: string }
 
+/**
+ * An account the commit declares before it writes the lines routed to it
+ * (#1641): in the same transaction, so a refusal writes neither.
+ */
+export interface ImportCreation {
+  id: string
+  label?: string
+  taxation_model_id?: string
+  /** `YYYY-MM-DD`. */
+  opened_on?: string
+}
+
 /** The statuses a commit may agree to leave out; any other one left refuses it (#1641). */
 export type ImportSkippable = Extract<ImportRowStatus, 'unknown_security' | 'unreadable'>
 
@@ -486,8 +498,8 @@ export const dataApi = {
    * Write the previewed rows. `skip` names the statuses the reader agreed to
    * leave out: a line still in another status than `new` or `duplicate` once
    * the server judges again refuses the whole commit (#1641). `route` sends a
-   * group to a declared account; a named group left out goes to the account of
-   * its own name.
+   * group to a declared account, or to one `create` declares in the same
+   * transaction; a named group left out goes to the account of its own name.
    */
   commitImport: (
     token: string,
@@ -495,6 +507,7 @@ export const dataApi = {
     foreign: readonly ImportAmountsIn[] = [],
     skip: readonly ImportSkippable[] = [],
     route: readonly ImportRoute[] = [],
+    create: readonly ImportCreation[] = [],
   ) =>
     send<ImportCommitReceipt>(ROUTES.eventsImportCommit, 'POST', {
       token,
@@ -502,6 +515,7 @@ export const dataApi = {
       ...(foreign.length > 0 ? { foreign } : {}),
       ...(skip.length > 0 ? { skip } : {}),
       ...(route.length > 0 ? { route } : {}),
+      ...(create.length > 0 ? { create } : {}),
     }),
   /** `id` previews an edit of that event rather than a new one. */
   previewEvent: (draft: EventDraft, id?: string) =>

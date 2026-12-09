@@ -200,12 +200,12 @@ def test_the_commit_creates_the_accounts_and_writes_their_events(fresh):
     assert len(client.get('/api/events').get_json()) == 6
 
 
-@pytest.mark.parametrize('create', [
-    [{'id': 'a/b'}, {'id': 'cto'}],
-    [{'id': 'pea', 'taxation_model_id': 'nope'}, {'id': 'cto'}],
-    [{'id': 'pea', 'opened_on': '2024-02-30'}, {'id': 'cto'}],
+@pytest.mark.parametrize('create, field', [
+    ([{'id': 'a/b'}, {'id': 'cto'}], 'id'),
+    ([{'id': 'pea', 'taxation_model_id': 'nope'}, {'id': 'cto'}], 'taxation_model_id'),
+    ([{'id': 'pea', 'opened_on': '2024-02-30'}, {'id': 'cto'}], 'opened_on'),
 ])
-def test_a_bad_account_to_create_refuses_everything(fresh, create):
+def test_a_bad_account_to_create_refuses_everything(fresh, create, field):
     client, opened = fresh
     body = preview(client, ('pea.csv', PEA), ('cto.csv', CTO)).get_json()
     route = [{'name': 'PEA', 'to': create[0]['id']}, {'name': 'CTO', 'to': 'cto'}]
@@ -214,6 +214,8 @@ def test_a_bad_account_to_create_refuses_everything(fresh, create):
 
     assert done.status_code == 422
     assert done.get_json()['key'] == 'create'
+    # The account and its field, so the form says it beside what was typed (#1775).
+    assert (done.get_json()['account'], done.get_json()['field']) == (create[0]['id'], field)
     assert set(accounts(client)) <= {'default'}
     assert events(opened) == []
 
@@ -268,6 +270,7 @@ def test_the_commit_refuses_what_it_cannot_route(tmp_path, monkeypatch):
         nowhere = commit(client, token)
 
         assert (already.status_code, already.get_json()['key']) == (422, 'create')
+        assert (already.get_json()['account'], already.get_json()['field']) == ('pea', 'id')
         assert (stray.status_code, stray.get_json()['key']) == (422, 'route')
         assert (idle.status_code, idle.get_json()['key']) == (422, 'create')
         assert (nowhere.status_code, nowhere.get_json()['key']) == (422, 'route')
