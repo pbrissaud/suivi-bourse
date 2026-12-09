@@ -229,8 +229,9 @@ _LINE_EVENTS = (EventType.BUY, EventType.SELL, EventType.GRANT)
 
 def _on_line(event, account: str) -> bool:
     """Whether ``event`` is a BUY, SELL or GRANT of ``account``."""
-    return ((event.account or DEFAULT_ACCOUNT) == account and
-            event.event_type in _LINE_EVENTS)
+    if event.event_type not in _LINE_EVENTS:
+        return False
+    return (event.account or DEFAULT_ACCOUNT) == account
 
 
 def _line_events(events, account: str, symbol: str) -> List[Dict[str, Any]]:
