@@ -375,3 +375,71 @@ def test_nothing_new_imports_the_one_shot_route():
                      route._declare):
         assert 'import_events' not in inspect.getsource(function)
     assert 'import_events' not in inspect.getsource(import_preview)
+
+
+def check(client, token, **body):
+    return client.post('/api/events/import/check', json={'token': token, **body})
+
+
+CTO_HOLDING = "id,type,label\ncto,CTO,CTO Degiro\n"
+SALE = HEADER + "2025-07-10,SELL,CTO Degiro,AAPL,Apple,2,200.00,0.99,,\n"
+
+
+@pytest.fixture
+def holding(tmp_path, monkeypatch):
+    """``cto`` holds 10 AAPL; a statement names it « CTO Degiro » (#1793)."""
+    from application import import_currency
+    monkeypatch.setattr(import_currency, '_look_up', lambda symbol: 'EUR')
+    client, opened = build_client_and_store(tmp_path, accounts=CTO_HOLDING)
+    for body in ({'date': '2025-01-02', 'event_type': 'DEPOSIT', 'account': 'cto',
+                  'amount': 5000},
+                 {'date': '2025-01-03', 'event_type': 'BUY', 'account': 'cto',
+                  'symbol': 'AAPL', 'quantity': 10, 'unit_price': 150, 'fee': 0}):
+        made = client.post('/api/events', json=body)
+        assert made.status_code == 201, made.get_json()
+    yield client, opened
+    opened.close()
+
+
+def test_a_sale_routed_to_the_account_holding_it_is_not_blocking(holding):
+    client, opened = holding
+    body = preview(client, ('cto.csv', SALE)).get_json()
+    # Replayed as its own account, « CTO Degiro » holds nothing.
+    assert [(b['account'], b['owned']) for b in body['blocking']] == [('CTO Degiro', 0.0)]
+
+    routed = check(client, body['token'], route=[{'name': 'CTO Degiro', 'to': 'cto'}])
+    assert routed.status_code == 200, routed.get_json()
+    assert routed.get_json()['blocking'] == []
+    # Sent to an account to create, it replays from empty: still refused.
+    fresh_account = check(client, body['token'],
+                          route=[{'name': 'CTO Degiro', 'to': 'cto-degiro'}])
+    assert [b['account'] for b in fresh_account.get_json()['blocking']] == ['cto-degiro']
+
+    done = commit(client, body['token'], route=[{'name': 'CTO Degiro', 'to': 'cto'}])
+    assert done.status_code == 201, done.get_json()
+    assert done.get_json()['imported'] == 1
+    assert ('cto', 'SELL', 'AAPL') in [tuple(e[:3]) for e in events(opened)]
+
+
+def test_two_groups_routed_to_one_account_that_oversell_it_are_blocking(holding):
+    client, opened = holding
+    other = HEADER + "2025-07-11,SELL,CTO,AAPL,Apple,10,210.00,0.99,,\n"
+    body = preview(client, ('a.csv', SALE), ('b.csv', other)).get_json()
+    route = [{'name': 'CTO Degiro', 'to': 'cto'}, {'name': 'CTO', 'to': 'cto'}]
+
+    found = check(client, body['token'], route=route).get_json()['blocking']
+    assert [(b['account'], b['symbol'], b['wanted'], b['owned']) for b in found] == [
+        ('cto', 'AAPL', 10.0, 8.0)]
+
+    before = len(events(opened))
+    done = commit(client, body['token'], route=route)
+    assert done.status_code == 409
+    assert len(events(opened)) == before
+
+
+def test_a_check_refuses_an_unknown_group_or_an_expired_token(holding):
+    client, _ = holding
+    body = preview(client, ('cto.csv', SALE)).get_json()
+    wrong = check(client, body['token'], route=[{'name': 'PEA', 'to': 'cto'}])
+    assert (wrong.status_code, wrong.get_json()['key']) == (422, 'route')
+    assert check(client, 'gone').status_code == 404

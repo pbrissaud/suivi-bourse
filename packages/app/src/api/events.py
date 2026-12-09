@@ -600,9 +600,8 @@ def preview_import():
     except uploads.UploadRefused as exc:
         return unprocessable_file(str(exc), file=exc.file, code=exc.code)
 
-    rows = import_preview.judge(
-        opened, account_id, readings,
-        unknown=import_preview.unresolved(opened, readings))
+    unknown = import_preview.unresolved(opened, readings)
+    rows = import_preview.judge(opened, account_id, readings, unknown=unknown)
     base = opened.setting('base_currency') or None
     foreign, unverified = (), ()
     unstated = _unstated_files(readings)
@@ -618,7 +617,7 @@ def preview_import():
         opened, rows, [reading.filename for reading in readings])
     lines = [line for reading in readings for line in reading.lines]
     return jsonify({
-        'token': import_preview.keep(account_id, readings),
+        'token': import_preview.keep(account_id, readings, unknown),
         'filename': readings[0].filename,
         'account_id': account_id,
         'has_accounts': any(reading.has_accounts for reading in readings),
@@ -804,6 +803,42 @@ def _associations(asked, readings) -> dict:
                 "security: symbol}")
         associate[(file, row)] = security
     return associate
+
+
+@bp.post('/events/import/check')
+def check_import():
+    """What would refuse the commit once the groups go where the reader sends them (#1793).
+
+    ``{"token": …, "route": [{"name": "CTO Degiro", "to": "cto"}],
+    "associate": [{"file": 0, "row": 5, "security": "CW8.PA"}]}``: the preview
+    replays each group as its own account; this replays the held reading again
+    with ``route`` and ``associate`` applied, the way the commit will, and
+    answers its ``blocking`` alone. A route may name an account the commit will
+    create: it holds nothing, so its group replays from empty. Nothing is
+    written, and the token stays held.
+    """
+    body = _json_object()
+    token = body.get('token') if body is not None else None
+    if not isinstance(token, str):
+        return unprocessable_request("a preview token is required", key='token')
+    held = import_preview.recall(token)
+    if held is None:
+        return not_found("this preview has expired; send the file again")
+    try:
+        associate = _associations(body.get('associate') or [], held.readings)
+        routes = _routes(body.get('route'), held)
+        opened = _store()
+        targets = {group: routes.get(group, group[0]) for group in
+                   import_preview.groups(held.account_id, held.readings)}
+        rows = import_preview.judge(opened, held.account_id, held.readings,
+                                    associate, held.unknown, targets=targets)
+    except _CommitRefused as exc:
+        return unprocessable_request(str(exc), key=exc.key, **exc.extra)
+    except import_preview.InvalidResolution as exc:
+        return unprocessable_request(str(exc), key='associate')
+    blocking = import_preview.blocking(
+        opened, rows, [reading.filename for reading in held.readings])
+    return jsonify({'blocking': [_blocking_to_dict(found) for found in blocking]})
 
 
 @bp.post('/events/import/commit')

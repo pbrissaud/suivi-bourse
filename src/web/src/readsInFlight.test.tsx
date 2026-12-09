@@ -67,6 +67,10 @@ const WRITE_ONLY_ROUTES = [
   // reader's own press, and nothing is drawn from them while in flight.
   'eventsImportPreview',
   'eventsImportCommit',
+  // The import's replay with the routing applied (#1793): it answers the
+  // reader's own choice of account, and while it is in flight the button is
+  // held and the last answer stays said.
+  'eventsImportCheck',
   'eventsPreview',
   'account',
   'accountReassignment',

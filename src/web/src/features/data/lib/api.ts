@@ -431,6 +431,11 @@ export interface ImportCommitReceipt {
  * Where a group of the preview is written (#1641): a named group by its `name`,
  * a file's unnamed lines by `file`, and `to` a declared account.
  */
+/** The answer of `checkImport`: the preview's `blocking`, with the routing applied. */
+export interface ImportCheck {
+  blocking: ImportBlocking[]
+}
+
 export type ImportRoute = { name: string; to: string } | { file: number; to: string }
 
 /**
@@ -494,6 +499,17 @@ export const dataApi = {
    */
   previewImport: (files: readonly File[]) =>
     upload<ImportPreview>(ROUTES.eventsImportPreview, files),
+  /**
+   * What would refuse the commit once the groups go where the reader sends
+   * them (#1793): the preview replays each group as its own account, this
+   * replays the held reading with `route` and `associate` applied, the way the
+   * commit will. Nothing is written; the token stays held.
+   */
+  checkImport: (
+    token: string,
+    route: readonly ImportRoute[] = [],
+    associate: readonly ImportResolution[] = [],
+  ) => send<ImportCheck>(ROUTES.eventsImportCheck, 'POST', { token, route, associate }),
   /**
    * Write the previewed rows. `skip` names the statuses the reader agreed to
    * leave out: a line still in another status than `new` or `duplicate` once

@@ -93,6 +93,7 @@ export const ROUTES = {
   /** The same file read against one account's ledger, nothing written: rows with a status and a token. */
   eventsImportPreview: '/api/events/import/preview',
   /** The previewed rows written, by token, with the owner's resolutions. */
+  eventsImportCheck: '/api/events/import/check',
   eventsImportCommit: '/api/events/import/commit',
   /**
    * The ledger back out, in the format it came in by (#710) — **the events, and
