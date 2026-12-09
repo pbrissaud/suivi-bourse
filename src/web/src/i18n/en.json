@@ -922,6 +922,7 @@
   "agent.tool.calculate": "Calculating a figure.",
   "agent.tool.get_figure_inputs": "Reading what the return is made of.",
   "agent.tool.check_closes": "Comparing the stored closes with the market.",
+  "agent.tool.get_line_inputs": "Reading what a line’s cost and value are made of.",
   "agent.profile": "Your profile",
   "agent.profile.all": "Your whole profile",
   "agent.profile.more": "{count, plural, one {# other} other {# others}}",

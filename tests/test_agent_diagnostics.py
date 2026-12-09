@@ -664,6 +664,151 @@ def test_a_store_that_cannot_answer_says_so_in_words(tmp_path):
     assert 'the inputs of the money-weighted return are unknown here' in said
 
 
+# --- get_line_inputs (#1744) -------------------------------------------------
+
+def _replayed(inputs):
+    """``(cost_basis, realised)`` the agent gets by replaying the served
+    method over the served events with ``calculate``, one expression a step."""
+    from application import agent_calculator as calc
+    quantity = basis = realised = 0.0
+    for event in inputs['events']:
+        q, price, fee = event['quantity'], event['unit_price'], event['fee']
+        if event['type'] in ('BUY', 'GRANT'):
+            basis = calc.evaluate(f'{basis} + {q} * {price} + {fee}')
+            quantity = calc.evaluate(f'{quantity} + {q}')
+        else:
+            out = calc.evaluate(f'{q} * ({basis} / {quantity})')
+            realised = calc.evaluate(
+                f'{realised} + {q} * {price} - {fee} - {out}')
+            basis = calc.evaluate(f'{basis} - {out}')
+            quantity = calc.evaluate(f'{quantity} - {q}')
+    return basis, realised
+
+
+def test_replaying_the_line_s_events_gives_the_app_s_basis_and_realised_gain(
+        tmp_path):
+    """Two buys, a partial sale, a fee on each: the method served, replayed
+    with the calculator, lands on the app's figures to the cent."""
+    from application import figure_inputs
+    runtime, opened = scenarios.traded_line(tmp_path)
+
+    inputs = figure_inputs.read_line(opened.reader(), 'Mon CTO', 'cw8.pa')
+
+    agent_diagnostics._LINE_SHAPE.validate_python(inputs)
+    assert (inputs['account'], inputs['symbol']) == ('cto', 'CW8.PA')
+    assert [(event['day'], event['type'], event['quantity'],
+             event['unit_price'], event['fee'])
+            for event in inputs['events']] == [
+        (date(2025, 1, 7), 'BUY', 10.0, 500.0, 2.0),
+        (date(2025, 9, 1), 'BUY', 5.0, 560.0, 1.5),
+        (date(2026, 3, 2), 'SELL', 6.0, 575.0, 3.0)]
+    assert {event['currency'] for event in inputs['events']} == {'EUR'}
+    assert 'weighted-average' in inputs['method'].lower()
+    stated = inputs['stated']
+    assert stated['quantity'] == 9.0
+    basis, realised = _replayed(inputs)
+    assert abs(basis - stated['cost_basis']) < inputs['tolerance']
+    assert abs(realised - stated['realised']) < inputs['tolerance']
+    # 7 803.5 for 15 units; 6 of them sold at 575, 3 of fee.
+    assert stated['cost_basis'] == pytest.approx(7803.5 * 9 / 15)
+    assert stated['realised'] == pytest.approx(
+        6 * 575 - 3 - 7803.5 * 6 / 15)
+
+
+def test_a_line_in_dollars_gives_its_native_price_times_the_rate(tmp_path):
+    from application import agent_calculator
+    from application import figure_inputs
+    runtime, opened = scenarios.traded_line(tmp_path)
+
+    inputs = figure_inputs.read_line(opened.reader(), 'cto', 'AAPL')
+
+    value = inputs['value']
+    assert value['currency'] == 'USD' and inputs['base_currency'] == 'EUR'
+    assert value['price_native'] == 212.5 and value['fx_rate'] == 0.86
+    assert value['price_at'] == value['fx_rate_at'] == scenarios.QUOTED_AT
+    assert value['quantity'] == 4.0
+    product = agent_calculator.evaluate(
+        f"{value['price_native']} * {value['fx_rate']}")
+    assert abs(product - value['price_converted']) < inputs['tolerance']
+    assert inputs['stated']['converted'] == value['price_converted']
+    # A dividend moves neither figure, so it is not an input.
+    assert [event['type'] for event in inputs['events']] == ['BUY']
+
+
+def test_the_stated_figures_are_list_positions_own(tmp_path):
+    """The figures checked are the ones the owner reads, not a second copy."""
+    from application import figure_inputs
+    from application import portfolio_facts
+    runtime, opened = scenarios.traded_line(tmp_path)
+
+    inputs = figure_inputs.read_line(opened.reader(), 'cto', 'CW8.PA')
+    served, = [row for row in portfolio_facts.positions_payload(
+        opened.reader(), runtime.config_manager.current(),
+        datetime.now(timezone.utc)
+    )['positions'] if row['symbol'] == 'CW8.PA']
+
+    assert inputs['stated'] == {
+        'quantity': served['quantity'], 'cost_basis': served['cost_basis'],
+        'realised': served['realised'],
+        'converted': served['converted']['value']}
+
+
+def _line_call(runtime, args):
+    """What the agent reads back from one ``get_line_inputs`` call."""
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+    from pydantic_ai.messages import RetryPromptPart, ToolReturnPart
+    from pydantic_ai.models.function import FunctionModel
+
+    def respond(messages, info):
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart('get_line_inputs', args)])
+        return ModelResponse(parts=[TextPart('done')])
+    assistant = agent.build_agent(
+        FunctionModel(respond), mcp_server.build_server(runtime),
+        agent_diagnostics.build_toolset(runtime), thinking='low')
+    result = asyncio.run(assistant.run('Is the cost of my MSCI World right?'))
+    answer, = [part for message in result.all_messages()
+               for part in message.parts
+               if isinstance(part, (ToolReturnPart, RetryPromptPart))]
+    return answer
+
+
+def test_the_agent_reads_a_line_s_inputs_in_their_published_shape(tmp_path):
+    runtime, _ = scenarios.traded_line(tmp_path)
+
+    answer = _line_call(runtime, {'account': 'cto', 'symbol': 'CW8.PA'})
+
+    assert answer.content['symbol'] == 'CW8.PA'
+    assert [event['type'] for event in answer.content['events']] == [
+        'BUY', 'BUY', 'SELL']
+    assert answer.content['tolerance'] == 0.01
+
+
+@pytest.mark.parametrize('args, said', [
+    ({'account': 'livret', 'symbol': 'CW8.PA'},
+     "no account is called 'livret'"),
+    ({'account': 'cto', 'symbol': 'MSFT'},
+     "the account 'Mon CTO' never held 'MSFT'; its lines are: AAPL, CW8.PA"),
+])
+def test_an_unknown_account_or_line_is_answered_with_the_choices(
+        tmp_path, args, said):
+    runtime, _ = scenarios.traded_line(tmp_path)
+
+    assert said in _line_call(runtime, args).model_response_str()
+
+
+def test_a_store_that_cannot_answer_says_the_line_s_inputs_are_unknown(
+        tmp_path):
+    runtime, _ = build_runtime(tmp_path, events=[
+        Event(date(2025, 1, 7), EventType.BUY, 'CW8.PA', 'MSCI World',
+              quantity=1, unit_price=500.0)], break_store=True)
+
+    said = _line_call(runtime, {'account': 'default', 'symbol': 'CW8.PA'}
+                      ).model_response_str()
+
+    assert "the inputs of this line's figures are unknown here" in said
+
+
 # --- check_closes (#1745) -----------------------------------------------------
 
 #: A week of sessions, the store's and the market's, in euros.

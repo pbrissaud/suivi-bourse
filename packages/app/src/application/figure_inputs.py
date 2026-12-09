@@ -1,5 +1,6 @@
-"""The raw inputs behind the money-weighted return, for the agent to check
-it (#1743).
+"""The raw inputs behind the money-weighted return (#1743), and behind one
+line's cost basis, realised gain and value (#1744), for the agent to check
+them.
 
 The point of the check is to **not** agree with a bug, so nothing here calls
 the engine's flow builder (``performance._account_flows``,
@@ -11,7 +12,10 @@ again here, small and in the open, where a reader can set them against
 
 What the ledger replay (:class:`EventAggregator`) gives is used for one thing:
 the quantity of each line and the cash balance on the terminal day. Those are
-the positions the whole app shows, not a figure of the return.
+the positions the whole app shows, not a figure of the return. A line's own
+figures (:func:`read_line`) are not replayed here at all: its events are the
+ledger's rows, its method is said in words, and the agent replays it with
+the calculator.
 """
 from dataclasses import dataclass
 from datetime import date
@@ -31,9 +35,32 @@ from application.store_reads import PortfolioReader
 #: more precise than that (bisection to 1e-8, the calculator to 1e-9).
 TOLERANCE_POINTS = 0.01
 
+#: The gap, in the base currency, under which a recomputed amount and the
+#: app's are said to match: the cent, the last digit the app shows.
+TOLERANCE_AMOUNT = 0.01
+
+#: How the app takes a line's basis in and out (``EventAggregator``'s
+#: ``_process_buy``, ``_process_sell``, ``_process_grant``), said so the model
+#: replays the same method. Written again here, never called.
+METHOD = (
+    "Weighted-average cost, event by event, oldest first. A BUY adds its "
+    "quantity, and quantity × unit_price + fee to the cost basis. A GRANT "
+    "adds its quantity, and its declared value (quantity × unit_price, "
+    "nothing when declared at no price) + fee to the cost basis. A SELL "
+    "takes out of the cost basis quantity × the average unit cost just "
+    "before it (cost basis ÷ quantity held), and adds to the realised gain "
+    "quantity × unit_price − fee − that basis taken out; the fee lowers the "
+    "gain and never the basis. A sale that leaves no unit sets the cost "
+    "basis to zero. Dividends touch neither."
+)
+
 
 class UnknownAccount(ValueError):
     """The account asked for is neither an id nor a label of the ledger's."""
+
+
+class UnknownLine(ValueError):
+    """The account has never held the symbol asked for."""
 
 
 @dataclass
@@ -193,4 +220,70 @@ def read(store, account: Optional[str], today: date) -> Dict[str, Any]:
         'terminal': {'day': terminal_day, 'value': value,
                      'cash_balance': cash, 'lines': lines},
         'tolerance': TOLERANCE_POINTS,
+    }
+
+
+#: The events that move a line's quantity or its basis.
+_LINE_EVENTS = (EventType.BUY, EventType.SELL, EventType.GRANT)
+
+
+def _line_events(events, account: str, symbol: str) -> List[Dict[str, Any]]:
+    """The line's BUY, SELL and GRANT rows, in the order they are replayed."""
+    return [{'day': event.date, 'type': event.event_type.value,
+             'quantity': event.quantity, 'unit_price': event.unit_price,
+             'fee': event.fee or 0.0}
+            for event in events
+            if (event.account or DEFAULT_ACCOUNT) == account
+            and event.symbol == symbol
+            and event.event_type in _LINE_EVENTS]
+
+
+def read_line(store, account: str, symbol: str) -> Dict[str, Any]:
+    """The inputs of one line's cost basis, realised gain and value.
+
+    ``stated`` and ``value`` are what ``list_positions`` serves for the line
+    (the ``position`` row and its quote's newest price); ``events`` are the
+    ledger's rows, and ``method`` how the app replays them, in words.
+    """
+    scope = _scope(store, account)
+    owner = scope.account
+    events = ledger.read_events(store)
+    held = sorted({event.symbol for event in events
+                   if (event.account or DEFAULT_ACCOUNT) == owner
+                   and event.symbol
+                   and event.event_type in _LINE_EVENTS})
+    wanted = symbol.strip().casefold()
+    match = next((name for name in held if name.casefold() == wanted), None)
+    if match is None:
+        names = ', '.join(held) or 'none'
+        raise UnknownLine(
+            f"the account {scope.label or owner!r} never held {symbol!r}; "
+            f"its lines are: {names}")
+
+    row = next((row for row in PortfolioReader(store).positions(match)
+                if row['account'] == owner), None) or {}
+    base = store.setting('base_currency')
+    lines = _line_events(events, owner, match)
+    for line in lines:
+        line['currency'] = base
+    return {
+        'account': owner,
+        'label': scope.label,
+        'symbol': match,
+        'name': row.get('name'),
+        'base_currency': base,
+        'stated': {'quantity': row.get('quantity'),
+                   'cost_basis': row.get('cost_basis'),
+                   'realised': row.get('realized_gain'),
+                   'converted': row.get('price')},
+        'events': lines,
+        'method': METHOD,
+        'value': {'price_native': row.get('price_native'),
+                  'currency': row.get('currency'),
+                  'price_at': row.get('price_time'),
+                  'fx_rate': row.get('fx_rate'),
+                  'fx_rate_at': row.get('price_time'),
+                  'price_converted': row.get('price'),
+                  'quantity': row.get('quantity')},
+        'tolerance': TOLERANCE_AMOUNT,
     }
