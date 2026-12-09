@@ -118,6 +118,16 @@ def test_the_prompt_says_how_to_check_the_money_weighted_return():
     assert 'within the stated tolerance, or give the gap' in agent.SYSTEM_PROMPT
 
 
+def test_the_prompt_says_how_to_check_a_line_s_figures():
+    """#1744: the line's inputs, its events shown, its method replayed with
+    the calculator, then a verdict per figure."""
+    assert ('cost, the realised gain or the value of a line is right, read '
+            '`get_line_inputs`') in agent.SYSTEM_PROMPT
+    assert 'replay its method with `calculate`' in agent.SYSTEM_PROMPT
+    assert 'the native price times the rate, with the rate\'s time' in \
+        agent.SYSTEM_PROMPT
+
+
 def test_the_prompt_says_to_check_the_closes_behind_a_doubt():
     """#1745: a check that does not match, or a doubted price, goes to the
     market's closes, and the answer names the day and the symbol."""
@@ -371,9 +381,16 @@ def test_the_prompt_changed_by_one_clause_only():
     language rule, which yields to the owner's text, and #1740 stretches it to
     a sentence before a tool call, and #1742 lets the agent compute through
     `calculate` only, and #1743 adds the check of the money-weighted return,
-    and #1745 the check of the closes, and not a byte more."""
+    and #1745 the check of the closes, and #1744 the check of a line, and not
+    a byte more."""
     import hashlib
     before = agent.SYSTEM_PROMPT.replace(
+        "When the owner asks whether the cost, the realised gain or the value "
+        "of a line is right, read `get_line_inputs`, list the purchases and "
+        "sales it gives, replay its method with `calculate` (for a value, the "
+        "native price times the rate, with the rate's time), then say each "
+        "figure matches the app's within the stated tolerance, or give the gap. ",
+        "").replace(
         "When a check does not match, or the owner doubts a price, compare the "
         "closes involved with `check_closes` and name the day and the symbol of "
         "any gap. ",
@@ -417,7 +434,7 @@ def test_the_agent_gets_the_system_status_and_mcp_does_not(tmp_path):
     served = [tool.name for tool in listed(runtime)]
     for own in ('get_system_status', 'propose_setting', 'read_logs',
                 'draft_bug_report', 'calculate', 'get_figure_inputs',
-                'check_closes'):
+                'check_closes', 'get_line_inputs'):
         assert own in sent
         assert own not in served
     assert set(served) < set(sent)

@@ -254,6 +254,38 @@ def priced_ledger(tmp_path):
     return runtime, opened
 
 
+#: The newest quote of :func:`traded_line`'s two lines.
+QUOTED_AT = datetime(2026, 6, 19, 15, 30, tzinfo=timezone.utc)
+
+
+def traded_line(tmp_path):
+    """``(runtime, store)``: one ``cto`` with a CW8.PA line bought twice and
+    partly sold, a fee on each, and an AAPL line quoted in dollars, both
+    with a live quote at :data:`QUOTED_AT` (#1744)."""
+    runtime, opened = build_runtime(tmp_path)
+    accounts_module.create_account(opened, 'cto', 'Mon CTO')
+    entries.create_many(opened, [
+        Event(date(2025, 1, 6), EventType.DEPOSIT, account='cto',
+              amount=20000.0),
+        Event(date(2025, 1, 7), EventType.BUY, 'CW8.PA', 'MSCI World',
+              quantity=10, unit_price=500.0, fee=2.0, account='cto'),
+        Event(date(2025, 6, 2), EventType.BUY, 'AAPL', 'Apple Inc',
+              quantity=4, unit_price=180.0, fee=1.0, account='cto'),
+        Event(date(2025, 9, 1), EventType.BUY, 'CW8.PA', 'MSCI World',
+              quantity=5, unit_price=560.0, fee=1.5, account='cto'),
+        Event(date(2025, 12, 1), EventType.DIVIDEND, 'AAPL', 'Apple Inc',
+              amount=4.0, account='cto'),
+        Event(date(2026, 3, 2), EventType.SELL, 'CW8.PA', 'MSCI World',
+              quantity=6, unit_price=575.0, fee=3.0, account='cto'),
+    ])
+    quotes.record_quote(opened, 'CW8.PA', QUOTED_AT, 581.2,
+                        {'currency': 'EUR'}, 581.2, 1.0)
+    quotes.record_quote(opened, 'AAPL', QUOTED_AT, 212.5,
+                        {'currency': 'USD'}, 212.5 * 0.86, 0.86)
+    runtime.config_manager.reload()
+    return runtime, opened
+
+
 def ledger_for_statement(tmp_path):
     """A ``cto`` that already holds CW8.PA, so the statement's ticker is the
     ledger's and no search is needed."""

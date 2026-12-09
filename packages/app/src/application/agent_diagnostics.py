@@ -2,8 +2,9 @@
 journal, secrets masked (#1627), a setting proposed for the owner to
 confirm (#1628, #1629), a bug report drafted for the owner to file
 (#1630), a calculator kept apart from the app's engine (#1742), and the
-raw inputs behind the money-weighted return, for it to check (#1743), and
-the stored closes set against the market's official close (#1745).
+raw inputs behind the money-weighted return, for it to check (#1743), the
+stored closes set against the market's official close (#1745), and the raw
+inputs behind one line's cost basis, realised gain and value (#1744).
 
 Served to the owner's built-in agent only, through :func:`agent.build_agent`.
 Nothing here is registered on the ``/mcp`` server: a client the owner connects
@@ -204,6 +205,41 @@ To check: pass `calculate` the `flows` (`day` and `amount`) and one more flow, \
 the recomputed `percent` and `stated.percent` differ by less than \
 `tolerance`, and give the gap otherwise. An unknown account is refused with \
 the accounts' names.\
+"""
+
+
+GET_LINE_INPUTS_DESCRIPTION = """\
+The raw inputs behind one line's cost basis, realised gain and value, so you \
+can recompute them with `calculate` and say whether they are right. Reads \
+only, changes nothing. The events are the ledger's own rows, not the app's \
+calculation. `account` is an account's `id` or `label`, `symbol` the \
+security's ticker as the ledger names it.
+
+- `stated`: the figures the app shows for the line: `quantity`, \
+`cost_basis` (a total, what the units held cost), `realised` (the gain taken \
+on sales) and `converted` (the unit price in `base_currency`). Null when the \
+app has none.
+- `events`: the line's purchases, sales and grants, oldest first, in the \
+order the app replays them: `day`, `type` (`BUY`, `SELL` or `GRANT`), \
+`quantity`, `unit_price`, `fee`, and `currency`, the base currency every \
+ledger amount is in. Dividends move neither figure and are left out.
+- `method`: how the app takes basis in and out, in words. Replay it as said, \
+event by event: the realised gain of a sale depends on the average cost just \
+before it.
+- `value`: what the line is worth: `price_native` in the security's own \
+`currency`, observed at `price_at`, times `fx_rate` (as of `fx_rate_at`) \
+gives `price_converted`, in `base_currency`; times `quantity`, the line's \
+value. Null prices mean the line has no price yet: say so.
+- `tolerance`: in `base_currency`, the gap under which a recomputed amount \
+and the app's match: the cent, the last digit the app shows.
+
+To check the cost basis or the realised gain: list the events you used, \
+replay `method` over them with `calculate` (an `expression` per step or one \
+`sum(…)`), and compare with `stated`. To check the value: compute \
+`price_native` × `fx_rate` and compare with `price_converted`, then times \
+`quantity`. Say a figure matches when the gap is under `tolerance`, and give \
+the gap otherwise. An unknown account, or a symbol the account never held, \
+is refused with the names to choose from.\
 """
 
 
@@ -423,6 +459,45 @@ class FigureInputs(TypedDict):
     tolerance: float
 
 
+class StatedLine(TypedDict):
+    quantity: Optional[float]
+    cost_basis: Optional[float]
+    realised: Optional[float]
+    converted: Optional[float]
+
+
+class LineEvent(TypedDict):
+    day: date
+    type: Literal['BUY', 'SELL', 'GRANT']
+    quantity: Optional[float]
+    unit_price: Optional[float]
+    fee: float
+    currency: Optional[str]
+
+
+class LineValue(TypedDict):
+    price_native: Optional[float]
+    currency: Optional[str]
+    price_at: Optional[datetime]
+    fx_rate: Optional[float]
+    fx_rate_at: Optional[datetime]
+    price_converted: Optional[float]
+    quantity: Optional[float]
+
+
+class LineInputs(TypedDict):
+    account: str
+    label: Optional[str]
+    symbol: str
+    name: Optional[str]
+    base_currency: Optional[str]
+    stated: StatedLine
+    events: List[LineEvent]
+    method: str
+    value: LineValue
+    tolerance: float
+
+
 class Calculation(TypedDict):
     operation: Literal['arithmetic', 'xirr']
     value: Optional[float]
@@ -459,6 +534,7 @@ class CloseCheck(TypedDict):
 
 _SHAPE = TypeAdapter(SystemStatus)
 _INPUTS_SHAPE = TypeAdapter(FigureInputs)
+_LINE_SHAPE = TypeAdapter(LineInputs)
 _CLOSES_SHAPE = TypeAdapter(CloseCheck)
 
 #: The store's half, when the store could not answer: unknown, not empty.
@@ -805,6 +881,32 @@ def build_toolset(runtime, checker=None):
                 f"so it is withheld rather than served wrong: {exc}") from exc
         return answer
 
+    def get_line_inputs(account: str, symbol: str) -> LineInputs:
+        """What one line's cost basis, realised gain and value rest on, read
+        apart from the engine (:func:`figure_inputs.read_line`), held to its
+        published shape. A store fault reaches the model in words; an unknown
+        account or symbol is a retry that names the choices."""
+        try:
+            if runtime.store is None:
+                raise store_module.StoreUnavailable(
+                    'the store is not open in this process')
+            answer = figure_inputs.read_line(
+                runtime.store.reader(), account, symbol)
+        except (figure_inputs.UnknownAccount,
+                figure_inputs.UnknownLine) as exc:
+            raise ModelRetry(str(exc)) from exc
+        except (store_module.StoreUnavailable, duckdb.Error) as exc:
+            raise ToolFailed(
+                f"the store could not answer, so the inputs of this line's "
+                f"figures are unknown here: {exc}") from exc
+        try:
+            _LINE_SHAPE.validate_python(answer)
+        except ValidationError as exc:
+            raise ModelRetry(
+                f"this answer does not match the shape the tool publishes, "
+                f"so it is withheld rather than served wrong: {exc}") from exc
+        return answer
+
     def check_closes(symbol: str, from_day: date,
                      to_day: date) -> CloseCheck:
         """The stored closes against the market's (:mod:`close_check`), held
@@ -845,5 +947,7 @@ def build_toolset(runtime, checker=None):
     toolset.add_function(calculate, description=CALCULATE_DESCRIPTION)
     toolset.add_function(
         get_figure_inputs, description=GET_FIGURE_INPUTS_DESCRIPTION)
+    toolset.add_function(
+        get_line_inputs, description=GET_LINE_INPUTS_DESCRIPTION)
     toolset.add_function(check_closes, description=CHECK_CLOSES_DESCRIPTION)
     return toolset
