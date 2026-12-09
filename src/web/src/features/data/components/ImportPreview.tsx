@@ -44,7 +44,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { ArrowLeft, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Plus, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { EmptyState } from '@/components/EmptyState'
@@ -109,12 +109,12 @@ const SEARCH_MAX = 64
 type Tab = 'all' | ImportRowStatus
 
 /** A line of the batch, as a key: the statement it is in, and its place there. */
-function rowKey(row: { file: number; row: number }): string {
+export function rowKey(row: { file: number; row: number }): string {
   return `${row.file}:${row.row}`
 }
 
 /** A group of the preview, as a key: the account it names, or the file whose unnamed lines it holds. */
-function groupKey(group: ImportPreviewAccount): string {
+export function groupKey(group: ImportPreviewAccount): string {
   return group.name === null ? `file:${group.files[0] ?? 0}` : `name:${group.name}`
 }
 
@@ -141,7 +141,7 @@ function preselected(
 }
 
 /** How the owner says a foreign security's amounts are written: as the base, or in its quote currency. */
-type AmountsIn = ImportAmountsIn['amounts_in']
+export type AmountsIn = ImportAmountsIn['amounts_in']
 
 const CRITERIA: Record<ImportMatchCriterion, MessageKey> = {
   isin: 'import.criterion.isin',
@@ -588,7 +588,7 @@ function Groups({
 }
 
 /** A group sent to « Nouveau compte »: what the owner typed, and what is wrong with its id. */
-interface Creation {
+export interface Creation {
   draft: NewAccountDraft
   problem: MessageKey | null
 }
@@ -599,7 +599,7 @@ interface Creation {
  * value. A registry model the instance already holds under its name is skipped
  * by the server, and found by that name in the catalogue.
  */
-async function importedModels(
+export async function importedModels(
   picked: readonly string[],
   models: ModelOffers,
 ): Promise<Map<string, string>> {
@@ -644,7 +644,7 @@ const REFUSED_SENTENCE: Record<NewAccountField, MessageKey> = {
  * field of that group's block. `said` is whether it found one: the page then
  * says nothing more above the table.
  */
-function refusedIn(
+export function refusedIn(
   error: unknown,
   creations: Readonly<Record<string, Creation>>,
   t: ReturnType<typeof useI18n>['t'],
@@ -864,7 +864,7 @@ function Reading({
 }
 
 /** The row as the ledger's own helpers read an event: `null` where the line has no type. */
-function asEvent(row: ImportPreviewRow): LedgerEvent | null {
+export function asEvent(row: ImportPreviewRow): LedgerEvent | null {
   if (row.event_type === null) return null
   return {
     date: row.date,
@@ -880,9 +880,8 @@ function asEvent(row: ImportPreviewRow): LedgerEvent | null {
   }
 }
 
-/** The sentence of an unreadable line, in French, from the code the server gave it. */
-function Reason({ row }: { row: ImportPreviewRow }) {
-  const { t } = useI18n()
+/** The sentence of an unreadable line, in the reader's language, from the code the server gave it. */
+export function reasonText(t: ReturnType<typeof useI18n>['t'], row: ImportPreviewRow): string {
   const code = row.reason_code ?? 'other'
   const values = row.reason_values ?? {}
   // `import.reason.<code>`; a code this catalogue does not know reads as *other*.
@@ -890,14 +889,15 @@ function Reason({ row }: { row: ImportPreviewRow }) {
   const key = isMessageKey(named) ? named : 'import.reason.other'
   const fieldKey = `import.reason.field.${(values.field ?? '').replace(' ', '_')}`
   const field = isMessageKey(fieldKey) ? fieldKey : undefined
-  return (
-    <span className="block text-xs text-muted-foreground">
-      {t(key, {
-        value: values.value ?? '',
-        field: field === undefined ? (values.field ?? '') : t(field),
-      })}
-    </span>
-  )
+  return t(key, {
+    value: values.value ?? '',
+    field: field === undefined ? (values.field ?? '') : t(field),
+  })
+}
+
+function Reason({ row }: { row: ImportPreviewRow }) {
+  const { t } = useI18n()
+  return <span className="block text-xs text-muted-foreground">{reasonText(t, row)}</span>
 }
 
 /**
@@ -967,7 +967,7 @@ function RuledLine({
 }
 
 /** What the owner is asked when a file states no unit for its amounts: one line per foreign security. */
-function CurrencyQuestion({
+export function CurrencyQuestion({
   preview,
   amountsIn,
   onAmountsIn,
@@ -1179,7 +1179,13 @@ function Issue({
 }
 
 /** The ticker of a line the app could not name: type one, or take Yahoo's, seeded with the ISIN. */
-function Associate({ row, onPick }: { row: ImportPreviewRow; onPick: (symbol: string) => void }) {
+export function Associate({
+  row,
+  onPick,
+}: {
+  row: ImportPreviewRow
+  onPick: (symbol: string) => void
+}) {
   const { t } = useI18n()
   const id = useId()
   const [typed, setTyped] = useState('')
@@ -1233,7 +1239,16 @@ function Associate({ row, onPick }: { row: ImportPreviewRow; onPick: (symbol: st
  * button is what a pointer or a keyboard reaches, and it clicks a real file input
  * kept out of the tab order.
  */
-function AddFiles({ onFiles, disabled }: { onFiles: (files: File[]) => void; disabled: boolean }) {
+export function AddFiles({
+  onFiles,
+  disabled,
+  dashed = false,
+}: {
+  onFiles: (files: File[]) => void
+  disabled: boolean
+  /** The first run's « + Ajouter un relevé »: a place to add something, so a dashed outline. */
+  dashed?: boolean
+}) {
   const { t } = useI18n()
   const input = useRef<HTMLInputElement>(null)
   return (
@@ -1254,7 +1269,14 @@ function AddFiles({ onFiles, disabled }: { onFiles: (files: File[]) => void; dis
           if (files.length > 0) onFiles(files)
         }}
       />
-      <Button type="button" disabled={disabled} onClick={() => input.current?.click()}>
+      <Button
+        type="button"
+        size={dashed ? 'sheet' : 'default'}
+        className={dashed ? 'border-dashed' : undefined}
+        disabled={disabled}
+        onClick={() => input.current?.click()}
+      >
+        {dashed ? <Plus aria-hidden className="size-4" /> : null}
         {t('import.addFile')}
       </Button>
     </>
@@ -1319,6 +1341,33 @@ function FileList({
   )
 }
 
+/** What would refuse the write, as one sentence that says how to fix it. */
+export function blockingSentence(
+  t: ReturnType<typeof useI18n>['t'],
+  f: ReturnType<typeof useFormatters>,
+  entry: ImportBlocking,
+  filenames: readonly string[],
+): string {
+  if (entry.symbol && entry.wanted != null && entry.owned != null) {
+    return t(entry.owned > 0 ? 'import.blocking.oversell' : 'import.blocking.oversellNone', {
+      wanted: f.quantity(entry.wanted),
+      owned: f.quantity(entry.owned),
+      symbol: entry.symbol,
+      day: entry.day ? f.date(entry.day) : ABSENT,
+    })
+  }
+  // The server's sentence without its own « Line n of file: », which the page says in French.
+  const detail = entry.detail.split(': ').slice(1).join(': ') || entry.detail
+  if (entry.row != null) {
+    const file = entry.file != null ? (filenames[entry.file] ?? ABSENT) : ABSENT
+    const fieldKey = `import.reason.field.${entry.field ?? ''}`
+    return isMessageKey(fieldKey)
+      ? t('import.blocking.field', { row: entry.row, file, field: t(fieldKey) })
+      : t('import.blocking.line', { row: entry.row, file, detail })
+  }
+  return t('import.blocking.other', { detail: entry.detail })
+}
+
 /** What would refuse the write, one sentence each and how to fix it, above the table. */
 function Blocking({
   blocking,
@@ -1330,31 +1379,11 @@ function Blocking({
   const { t } = useI18n()
   const f = useFormatters()
   if (blocking.length === 0) return null
-  const sentence = (entry: ImportBlocking): string => {
-    if (entry.symbol && entry.wanted != null && entry.owned != null) {
-      return t(entry.owned > 0 ? 'import.blocking.oversell' : 'import.blocking.oversellNone', {
-        wanted: f.quantity(entry.wanted),
-        owned: f.quantity(entry.owned),
-        symbol: entry.symbol,
-        day: entry.day ? f.date(entry.day) : ABSENT,
-      })
-    }
-    // The server's sentence without its own « Line n of file: », which the page says in French.
-    const detail = entry.detail.split(': ').slice(1).join(': ') || entry.detail
-    if (entry.row != null) {
-      const file = entry.file != null ? (filenames[entry.file] ?? ABSENT) : ABSENT
-      const fieldKey = `import.reason.field.${entry.field ?? ''}`
-      return isMessageKey(fieldKey)
-        ? t('import.blocking.field', { row: entry.row, file, field: t(fieldKey) })
-        : t('import.blocking.line', { row: entry.row, file, detail })
-    }
-    return t('import.blocking.other', { detail: entry.detail })
-  }
   return (
     <div role="alert" className="mt-4 flex flex-col gap-1 text-sm text-destructive">
       {blocking.map((entry, index) => (
         // The entries have no id, and their order is the server's: a fixed list.
-        <p key={index}>{sentence(entry)}</p>
+        <p key={index}>{blockingSentence(t, f, entry, filenames)}</p>
       ))}
     </div>
   )

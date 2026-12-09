@@ -131,6 +131,27 @@ const BY_REGION: Record<string, Currency> = {
  * the question is unanswered and the app is not going to pretend otherwise.
  */
 export function suggestedCurrency(locales: readonly string[] | undefined): Currency | null {
+  const country = suggestedCountry(locales)
+  return country === null ? null : currencyOfCountry(country)
+}
+
+/**
+ * The countries the first run offers (#1646): the ones whose currency the rate
+ * source quotes, as ISO 3166 codes. The reader picks one at step 1, and it fills
+ * the currency with its own.
+ */
+export const COUNTRIES: readonly string[] = Object.keys(BY_REGION)
+
+/** The currency of a country the first run offers, or `null` for any other code. */
+export function currencyOfCountry(country: string): Currency | null {
+  return BY_REGION[country.toUpperCase()] ?? null
+}
+
+/**
+ * The country the reader's browser says, among {@link COUNTRIES}, or `null` —
+ * never a fallback, for the reason {@link suggestedCurrency} gives.
+ */
+export function suggestedCountry(locales: readonly string[] | undefined): string | null {
   for (const locale of locales ?? []) {
     // `fr-FR`, `en-US`, `zh-Hans-CN` — the region is the 2-letter subtag, and
     // `Intl.Locale` is what reads it rather than a split on `-`, which takes
@@ -141,8 +162,7 @@ export function suggestedCurrency(locales: readonly string[] | undefined): Curre
     } catch {
       region = undefined
     }
-    const currency = region ? BY_REGION[region.toUpperCase()] : undefined
-    if (currency) return currency
+    if (region && BY_REGION[region.toUpperCase()]) return region.toUpperCase()
   }
   return null
 }
