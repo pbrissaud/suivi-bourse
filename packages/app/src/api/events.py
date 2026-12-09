@@ -637,11 +637,20 @@ def preview_import():
 
 
 class _CommitRefused(Exception):
-    """A commit's body asks for something that cannot be: 422, nothing written."""
+    """A commit's body asks for something that cannot be: 422, nothing written.
 
-    def __init__(self, message: str, key: str):
+    A refusal about one account of ``create`` also names it (``account``) and,
+    where one field is at fault, that field (``field``: ``id``,
+    ``taxation_model_id`` or ``opened_on``), so a form can say it beside the
+    field the owner typed (#1775).
+    """
+
+    def __init__(self, message: str, key: str, account: Optional[str] = None,
+                 field: Optional[str] = None):
         super().__init__(message)
         self.key = key
+        self.extra = {name: value for name, value in
+                      (('account', account), ('field', field)) if value is not None}
 
 
 @dataclass(frozen=True)
@@ -666,18 +675,21 @@ def _creations(raw) -> list:
                 "opened_on?}", 'create')
         for name in ('label', 'taxation_model_id'):
             if item.get(name) is not None and not isinstance(item[name], str):
-                raise _CommitRefused(f"{name} is a string", 'create')
+                raise _CommitRefused(f"{name} is a string", 'create',
+                                     item['id'].strip(), name)
         try:
             day = _opening_day(item)
         except InvalidBody as exc:
-            raise _CommitRefused(str(exc), 'create')
+            raise _CommitRefused(str(exc), 'create', item['id'].strip(),
+                                 'opened_on')
         found.append(_Creation(item['id'].strip(), item.get('label'),
                                item.get('taxation_model_id'), day))
     ids = [creation.id for creation in found]
     twice = sorted({one for one in ids if ids.count(one) > 1})
     if twice:
         raise _CommitRefused(
-            f"create names {', '.join(twice)} more than once", 'create')
+            f"create names {', '.join(twice)} more than once", 'create',
+            twice[0], 'id')
     return found
 
 
@@ -717,7 +729,8 @@ def _targets(opened, held, creations, routes) -> dict:
     for creation in creations:
         if creation.id in declared:
             raise _CommitRefused(
-                f"the account {creation.id!r} is already declared", 'create')
+                f"the account {creation.id!r} is already declared", 'create',
+                creation.id, 'id')
     available = declared | {creation.id for creation in creations}
     for group, to in routes.items():
         if to not in available:
@@ -738,7 +751,7 @@ def _targets(opened, held, creations, routes) -> dict:
         if creation.id not in targets.values():
             raise _CommitRefused(
                 f"the account {creation.id!r} would receive no line: route a "
-                f"group to it, or leave it out", 'create')
+                f"group to it, or leave it out", 'create', creation.id)
     return targets
 
 
@@ -748,13 +761,20 @@ def _declare(opened, creations) -> None:
         try:
             account = accounts_module.create_account(
                 opened, creation.id, creation.label)
+        except (accounts_module.AccountSourceError,
+                accounts_module.DuplicateAccount) as exc:
+            raise _CommitRefused(str(exc), 'create', creation.id, 'id')
+        try:
             accounts_module.set_taxation_model(
                 opened, account.id, creation.taxation_model_id)
-            accounts_module.set_opened_on(opened, account.id, creation.opened_on)
         except (accounts_module.AccountSourceError,
-                accounts_module.DuplicateAccount,
                 accounts_module.UnknownTaxationModel) as exc:
-            raise _CommitRefused(str(exc), 'create')
+            raise _CommitRefused(str(exc), 'create', creation.id,
+                                 'taxation_model_id')
+        try:
+            accounts_module.set_opened_on(opened, account.id, creation.opened_on)
+        except accounts_module.AccountSourceError as exc:
+            raise _CommitRefused(str(exc), 'create', creation.id, 'opened_on')
 
 
 def _skipped(raw) -> frozenset:
@@ -855,7 +875,7 @@ def commit_import():
                 entries.record_many(opened, events, stamps=stamps)
                 import_preview.remember_isins(opened, fresh)
     except _CommitRefused as exc:
-        return unprocessable_request(str(exc), key=exc.key)
+        return unprocessable_request(str(exc), key=exc.key, **exc.extra)
     except import_preview.InvalidResolution as exc:
         return unprocessable_request(str(exc), key='associate')
     except import_currency.BadPair as exc:

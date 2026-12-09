@@ -83,6 +83,88 @@ export function isAddressableAccountId(id: string): boolean {
 }
 
 /**
+ * The identifiant an account read in a statement is offered (#1775): « PEA
+ * Bourso » → `pea-bourso`. Lowercase, accents stripped, every character
+ * {@link isAddressableAccountId} refuses (and spaces) turned into `-`, runs of
+ * `-` collapsed and trimmed. A name made only of refused characters derives
+ * `''`, which the block says is required rather than inventing an id.
+ */
+export function deriveAccountId(name: string): string {
+  const id = name
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}_.-]+/gu, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return id === '.' || id === '..' ? '' : id
+}
+
+/** A file's name as an account's: without its extension (« cto-2026.xlsx » → « cto-2026 »). */
+export function stemOf(filename: string): string {
+  const dot = filename.lastIndexOf('.')
+  return dot > 0 ? filename.slice(0, dot) : filename
+}
+
+/**
+ * What is wrong with an identifiant typed for a new account, said inline: the
+ * rules of « Ajouter un compte » (required, {@link isAddressableAccountId}), and
+ * `taken` — the ids already declared, and those other new accounts of the same
+ * gesture already hold.
+ */
+export function newAccountIdProblem(
+  id: string,
+  taken: ReadonlySet<string>,
+): 'accounts.form.required' | 'accounts.form.id.shape' | 'accounts.form.id.taken' | null {
+  const trimmed = id.trim()
+  if (trimmed === '') return 'accounts.form.required'
+  if (!isAddressableAccountId(trimmed)) return 'accounts.form.id.shape'
+  if (taken.has(trimmed)) return 'accounts.form.id.taken'
+  return null
+}
+
+/** A taxation model offered to a new account: one of the instance's, or one of the registry's. */
+export interface ModelOffer {
+  /** `m:<id>` for a model the instance holds, `r:<registry id>` for one to import. */
+  value: string
+  name: string
+  /** The registry's id (`fr/pea`), for a model to import. */
+  registryId?: string
+}
+
+/**
+ * The model a name read in a statement suggests (#1775): « PEA » → the PEA
+ * model, « CTO » → the compte-titres one, else `''` (« Aucun modèle »). A model
+ * is known by the abbreviation its name carries in parentheses (« (PEA) »), by
+ * a short name of its own (« PEA-PME ») and by the last part of its registry id
+ * (`compte-titres`); the longest key the name holds as whole words wins, and the
+ * instance's own models before the registry's at equal length.
+ */
+export function suggestedModel(name: string | null, offers: readonly ModelOffer[]): string {
+  if (name === null) return ''
+  const words = deriveAccountId(name)
+  if (words === '') return ''
+  const holds = (key: string) =>
+    key !== '' && `-${words.replace(/[_.]/g, '-')}-`.includes(`-${key}-`)
+  let best = ''
+  let length = 0
+  for (const offer of offers) {
+    const keys = [
+      ...[...offer.name.matchAll(/\(([^)]+)\)/g)].map((found) => deriveAccountId(found[1])),
+      offer.name.length <= 12 ? deriveAccountId(offer.name) : '',
+      offer.registryId ? deriveAccountId(offer.registryId.split('/').pop() ?? '') : '',
+    ]
+    for (const key of keys) {
+      if (holds(key) && key.length > length) {
+        best = offer.value
+        length = key.length
+      }
+    }
+  }
+  return best
+}
+
+/**
  * The one catalogue entry that names it, **wherever it is rendered** (#729).
  *
  * A key and not a string: the accounts page and the declaration block must not

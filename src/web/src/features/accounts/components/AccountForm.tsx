@@ -19,6 +19,7 @@ import { Refusal } from '@/components/Refusal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
+import { AccountField, SELECT } from '@/features/accounts/components/AccountField'
 import {
   declaredLabel,
   isAddressableAccountId,
@@ -35,9 +36,6 @@ const REFUSALS: Record<Exclude<Removal['kind'], 'offered'>, MessageKey> = {
   seeded: 'accounts.remove.seeded',
   namedByEvents: 'accounts.remove.namedByEvents',
 }
-
-const SELECT =
-  'h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-md shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30'
 
 interface Draft {
   id: string
@@ -385,22 +383,16 @@ function Field({
   children: (id: string, describedBy: string | undefined) => ReactNode
 }) {
   const { t } = useI18n()
-  const id = `account-${name}`
-  const errorId = `${id}-error`
   const sentence = error ? t(error) : taken ? t('accounts.form.id.taken') : null
-
   return (
-    <div className={full ? 'col-span-2 flex flex-col gap-1.5' : 'flex flex-col gap-1.5'}>
-      <div className="label flex items-baseline whitespace-pre">
-        <label htmlFor={id}>{t(label)}</label>
-        {optional ? <span className="font-normal">{` · ${t('data.form.optional')}`}</span> : null}
-      </div>
-      {children(id, sentence ? errorId : undefined)}
-      {sentence ? (
-        <p id={errorId} role="alert" className="text-sm text-destructive">
-          {sentence}
-        </p>
-      ) : null}
-    </div>
+    <AccountField
+      id={`account-${name}`}
+      label={label}
+      error={sentence}
+      optional={optional}
+      full={full}
+    >
+      {children}
+    </AccountField>
   )
 }

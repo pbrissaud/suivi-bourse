@@ -10,7 +10,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { anAccount, anAccountsPayload } from '@/test/factories'
+import { aRegistryItem, aTaxationModel, anAccount, anAccountsPayload } from '@/test/factories'
 import type { ImportPreview, ImportPreviewAccount, ImportPreviewRow } from '@/features/data/lib/api'
 import { handOver as handOverFile } from '@/features/data/lib/handoff'
 import { ROUTES } from '@/lib/api'
@@ -683,7 +683,7 @@ describe('the accounts a statement names (#1774)', () => {
     await waitFor(() => expect(bodies).toEqual([{ token: 'tok-1', associate: [] }]))
   })
 
-  it('holds the button back while a named group has no account, then routes it by name', async () => {
+  it('offers a new account for a named group no account has, or routes it by name to one', async () => {
     declaring('pea')
     previewing(
       aPreview([aRow({ account: 'PEA Bourso' })], {
@@ -695,17 +695,13 @@ describe('the accounts a statement names (#1774)', () => {
     const { user } = renderApp({ url: '/ledger/import' })
     await handOver(user)
 
-    await screen.findByRole('list', { name: 'Comptes' })
-    expect(screen.getByText('Pas de compte PEA Bourso : choisissez-en un')).toBeInTheDocument()
-    expect(screen.getByText(/En attente d’un compte : PEA Bourso\./)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Importer 1 événement' })).toBeDisabled()
-
     await user.click(
-      screen.getByRole('button', { name: 'Compte de PEA Bourso : Choisir un compte' }),
+      await screen.findByRole('button', { name: 'Compte de PEA Bourso : Nouveau compte' }),
     )
     await user.click(await screen.findByRole('option', { name: 'pea' }))
 
-    expect(screen.queryByText(/En attente d’un compte/)).not.toBeInTheDocument()
+    // Sent to an account that exists, the block closes and nothing is created.
+    expect(screen.queryByLabelText('Libellé')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Importer 1 événement' }))
     await waitFor(() =>
       expect(bodies).toEqual([
@@ -827,5 +823,330 @@ describe('the accounts a statement names (#1774)', () => {
       await screen.findByText('La lecture de vos relevés a expiré. Déposez-les à nouveau.'),
     ).toBeInTheDocument()
     expect(screen.getByLabelText('Choisir des fichiers')).toBeInTheDocument()
+  })
+})
+
+describe('the accounts the import creates (#1775)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /** One file whose lines name `PEA Bourso`, an account the instance does not declare. */
+  const BOURSO = aPreview([aRow({ account: 'PEA Bourso', date: '2024-03-04' })], {
+    has_accounts: true,
+    accounts: [aGroup({ name: 'PEA Bourso', period: { from: '2024-03-04', to: '2026-11-06' } })],
+  })
+
+  /** Two files, one naming `PEA` and one naming `CTO`. */
+  const TWO_BROKERS = aPreview(
+    [aRow({ account: 'PEA' }), aRow({ file: 1, account: 'CTO', date: '2026-10-02' })],
+    {
+      has_accounts: true,
+      files: TWO.files,
+      accounts: [
+        aGroup({ name: 'PEA', files: [0], period: { from: '2024-01-03', to: '2026-11-06' } }),
+        aGroup({ name: 'CTO', files: [1], period: { from: '2025-05-02', to: '2026-10-02' } }),
+      ],
+    },
+  )
+
+  /** The registry import keeps the ids it was sent, and answers a model per id. */
+  function importingModels(calls: string[] = []) {
+    const imported: string[][] = []
+    server.use(
+      http.post(ROUTES.taxationRegistry, async ({ request }) => {
+        const body = (await request.json()) as { ids?: string[] }
+        if (body.ids === undefined) {
+          return HttpResponse.json({
+            items: [
+              aRegistryItem({
+                id: 'fr/pea',
+                name: 'Plan d’épargne en actions (PEA)',
+                kind: 'aged_flat_realised',
+                parameters: {
+                  rate_before: 0.128,
+                  rate_after: 0,
+                  threshold_years: 5,
+                  age_basis: 'first_payment',
+                  social_rate: 0.186,
+                },
+              }),
+              aRegistryItem({ id: 'fr/compte-titres' }),
+            ],
+          })
+        }
+        calls.push('registry')
+        imported.push(body.ids)
+        return HttpResponse.json(
+          {
+            models: body.ids.map((id) =>
+              aTaxationModel({
+                id: `imported-${id.split('/')[1]}`,
+                name:
+                  id === 'fr/pea'
+                    ? 'Plan d’épargne en actions (PEA)'
+                    : 'Compte-titres ordinaire (CTO)',
+              }),
+            ),
+            skipped: [],
+          },
+          { status: 201 },
+        )
+      }),
+    )
+    return imported
+  }
+
+  it('reads a statement on an instance holding only `default`, and offers its account prefilled', async () => {
+    declaring('default')
+    importingModels()
+    previewing(BOURSO)
+    const { user } = renderApp({ url: '/ledger/import' })
+
+    expect(await screen.findByLabelText('Choisir des fichiers')).toBeInTheDocument()
+    expect(screen.queryByText('Aucun compte pour recevoir un relevé')).not.toBeInTheDocument()
+    await handOver(user)
+
+    const groups = await screen.findByRole('list', { name: 'Comptes' })
+    expect(
+      within(groups).getByRole('button', { name: 'Compte de PEA Bourso : Nouveau compte' }),
+    ).toBeInTheDocument()
+    expect(within(groups).getByLabelText('Libellé')).toHaveValue('PEA Bourso')
+    expect(within(groups).getByLabelText('Ouvert le')).toHaveValue('2024-03-04')
+    expect(within(groups).getByText('1ᵉʳ événement')).toBeInTheDocument()
+    expect(within(groups).getByText('pea-bourso')).toBeInTheDocument()
+    // The name reads as the PEA, a model of the registry, with its rule.
+    await waitFor(() =>
+      expect(
+        within(groups).getByRole('option', {
+          name: 'Plan d’épargne en actions (PEA)',
+          selected: true,
+        }),
+      ).toBeInTheDocument(),
+    )
+    expect(within(groups).getByText(/après 5 ans · PS 18,6/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Importer 1 événement' })).toBeEnabled()
+  })
+
+  it('imports the registry model first, then creates the account and its events in one commit', async () => {
+    declaring('default')
+    const calls: string[] = []
+    const imported = importingModels(calls)
+    previewing(BOURSO)
+    const bodies: unknown[] = []
+    server.use(
+      http.post(ROUTES.eventsImportCommit, async ({ request }) => {
+        calls.push('commit')
+        bodies.push(await request.json())
+        return HttpResponse.json(
+          {
+            imported: 1,
+            duplicate: 0,
+            unknown_security: 0,
+            unreadable: 0,
+            accounts_created: ['pea-bourso'],
+          },
+          { status: 201 },
+        )
+      }),
+    )
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    await screen.findByRole('option', { name: 'Plan d’épargne en actions (PEA)', selected: true })
+    await user.click(screen.getByRole('button', { name: 'Importer 1 événement' }))
+
+    await waitFor(() => expect(calls).toEqual(['registry', 'commit']))
+    expect(imported).toEqual([['fr/pea']])
+    expect(bodies).toEqual([
+      {
+        token: 'tok-1',
+        associate: [],
+        route: [{ name: 'PEA Bourso', to: 'pea-bourso' }],
+        create: [
+          {
+            id: 'pea-bourso',
+            label: 'PEA Bourso',
+            taxation_model_id: 'imported-pea',
+            opened_on: '2024-03-04',
+          },
+        ],
+      },
+    ])
+    expect(await screen.findByText('Compte créé : pea-bourso')).toBeInTheDocument()
+  })
+
+  it('creates the accounts of two statements in one click', async () => {
+    declaring('default')
+    const imported = importingModels()
+    previewing(TWO_BROKERS)
+    const bodies = committing({ imported: 2, accounts_created: ['pea', 'cto'] })
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user, 'a.csv', 'b.csv')
+
+    const groups = await screen.findByRole('list', { name: 'Comptes' })
+    await waitFor(() =>
+      expect(
+        within(groups)
+          .getAllByRole('option', { selected: true })
+          .map((o) => o.textContent),
+      ).toEqual(['Plan d’épargne en actions (PEA)', 'Compte-titres ordinaire (CTO)']),
+    )
+    await user.click(screen.getByRole('button', { name: 'Importer 2 événements' }))
+
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(imported).toEqual([['fr/pea', 'fr/compte-titres']])
+    // Each account takes the id derived from its name, and the group is routed to it.
+    expect(bodies[0]).toEqual({
+      token: 'tok-1',
+      associate: [],
+      create: [
+        {
+          id: 'pea',
+          label: 'PEA',
+          taxation_model_id: 'imported-pea',
+          opened_on: '2024-01-03',
+        },
+        {
+          id: 'cto',
+          label: 'CTO',
+          taxation_model_id: 'imported-compte-titres',
+          opened_on: '2025-05-02',
+        },
+      ],
+      route: [
+        { name: 'PEA', to: 'pea' },
+        { name: 'CTO', to: 'cto' },
+      ],
+    })
+  })
+
+  it('says the id hint in red for a refused character, and holds the button back until it is fixed', async () => {
+    declaring('default')
+    importingModels()
+    previewing(BOURSO)
+    const bodies = committing()
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Modifier l’identifiant pea-bourso' }),
+    )
+    const id = screen.getByLabelText('Identifiant')
+    await user.clear(id)
+    await user.type(id, 'a/b')
+
+    expect(screen.getByText(/Lettres, chiffres, « - »/)).toHaveClass('text-destructive')
+    expect(id).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('button', { name: 'Importer 1 événement' })).toBeDisabled()
+
+    await user.clear(id)
+    await user.type(id, 'pea-b')
+    expect(screen.getByText(/Lettres, chiffres, « - »/)).not.toHaveClass('text-destructive')
+    await user.click(screen.getByRole('button', { name: 'Importer 1 événement' }))
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toMatchObject({
+      route: [{ name: 'PEA Bourso', to: 'pea-b' }],
+      create: [{ id: 'pea-b' }],
+    })
+  })
+
+  it('refuses an id already declared beside the field, and writes nothing', async () => {
+    declaring('default', 'pea')
+    importingModels()
+    previewing(BOURSO)
+    const bodies = committing()
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Modifier l’identifiant pea-bourso' }),
+    )
+    const id = screen.getByLabelText('Identifiant')
+    await user.clear(id)
+    await user.type(id, 'pea')
+
+    expect(
+      screen.getByText('Cet identifiant est déjà celui d’un autre compte. Choisissez-en un autre.'),
+    ).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: 'Importer 1 événement' })
+    expect(button).toBeDisabled()
+    await user.click(button)
+    expect(bodies).toHaveLength(0)
+  })
+
+  it('opens the id of a second group deriving the same one, refused', async () => {
+    declaring('default')
+    importingModels()
+    previewing(
+      aPreview([aRow({ account: 'PEA' }), aRow({ file: 1, account: 'P.E.A' })], {
+        has_accounts: true,
+        files: TWO.files,
+        accounts: [
+          aGroup({ name: 'PEA Bourso', files: [0] }),
+          aGroup({ name: 'pea bourso', files: [1] }),
+        ],
+      }),
+    )
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user, 'a.csv', 'b.csv')
+
+    await screen.findByRole('list', { name: 'Comptes' })
+    // The first keeps its folded line; the second's field is open and refused.
+    expect(screen.getByText('pea-bourso')).toBeInTheDocument()
+    expect(screen.getByLabelText('Identifiant')).toHaveValue('pea-bourso')
+    expect(
+      screen.getByText('Cet identifiant est déjà celui d’un autre compte. Choisissez-en un autre.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Importer 2 événements' })).toBeDisabled()
+  })
+
+  it('says a 422 beside the field it names, and keeps what was typed', async () => {
+    declaring('default')
+    importingModels()
+    previewing(BOURSO)
+    committing(
+      aProblem(422, PROBLEM_TYPES.badRequest, {
+        key: 'create',
+        account: 'pea-bourso',
+        field: 'opened_on',
+      }),
+    )
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    const label = await screen.findByLabelText('Libellé')
+    await user.clear(label)
+    await user.type(label, 'Mon PEA')
+    await user.click(screen.getByRole('button', { name: 'Importer 1 événement' }))
+
+    expect(
+      await screen.findByText('Cette date n’est pas une date d’ouverture valide.'),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Ouvert le')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Libellé')).toHaveValue('Mon PEA')
+    expect(screen.getByRole('table', { name: 'Aperçu de l’import' })).toBeInTheDocument()
+  })
+
+  it('offers the instance’s models and none when the registry cannot be read', async () => {
+    declaring('default')
+    server.use(
+      http.post(ROUTES.taxationRegistry, () =>
+        aProblem(502, PROBLEM_TYPES.providerRefused, { provider: 'taxation-registry' }),
+      ),
+    )
+    previewing(BOURSO)
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    expect(await screen.findByText(/Modèles d’imposition · Lecture impossible/)).toBeInTheDocument()
+    const model = screen.getByLabelText('Modèle d’imposition')
+    expect(
+      within(model)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Aucun modèle', 'A flat model'])
+    expect(screen.getByRole('button', { name: 'Réessayer' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Importer 1 événement' })).toBeEnabled()
   })
 })

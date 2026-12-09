@@ -14,6 +14,11 @@
  * The files are read against no account (#1774). Every account they name is a
  * group, and so are each file's unnamed lines; the « Comptes » section sends
  * each group to a declared account, and the commit carries that as `route`.
+ * Or to « Nouveau compte » (#1775), which a group naming an undeclared account
+ * is preselected to: the block `NewAccountFields` opens under its row, and the
+ * commit carries the account as `create` — after the registry models picked
+ * there are imported, so a new broker is one validation. The page therefore
+ * works on an instance that holds nothing but `default`.
  * Changing where a group goes does **not** read the files again: the preview
  * judged each group as its own account, and the commit judges again with the
  * routing applied (an oversell once two groups share an account is its `409`).
@@ -57,6 +62,15 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import {
+  type ModelOffers,
+  type NewAccountDraft,
+  type NewAccountField,
+  NewAccountFields,
+  newAccountDraft,
+  useModelOffers,
+} from '@/features/accounts/components/NewAccountFields'
+import { newAccountIdProblem } from '@/features/accounts/lib/accounts'
 import { accountsApi } from '@/features/accounts/lib/api'
 import { EventFigure, TYPE_LABEL, TypeWord } from '@/features/data/components/LedgerTable'
 import { FormatDocsButton } from '@/features/data/components/FormatDocsButton'
@@ -66,6 +80,7 @@ import {
   dataApi,
   type ImportAmountsIn,
   type ImportBlocking,
+  type ImportCreation,
   type ImportMatchCriterion,
   type ImportPreview as Preview,
   type ImportPreviewAccount,
@@ -104,16 +119,23 @@ function groupKey(group: ImportPreviewAccount): string {
 }
 
 /**
+ * « Nouveau compte » among a group's choices. Not an id: `+` is refused in one
+ * (`isAddressableAccountId`), so no declared account can be called that.
+ */
+const NEW_ACCOUNT = '+new'
+
+/**
  * Where a group goes before the owner says anything (#1774): a named group to
- * the declared account of that id; a file's unnamed lines to the account the
- * address names, else to the only account there is. Otherwise unanswered.
+ * the declared account of that id, else to a new account (#1775); a file's
+ * unnamed lines to the account the address names, else to the only account
+ * there is. Otherwise unanswered.
  */
 function preselected(
   group: ImportPreviewAccount,
   declared: ReadonlySet<string>,
   asked: string | undefined,
 ): string | undefined {
-  if (group.name !== null) return declared.has(group.name) ? group.name : undefined
+  if (group.name !== null) return declared.has(group.name) ? group.name : NEW_ACCOUNT
   if (asked !== undefined && declared.has(asked)) return asked
   return declared.size === 1 ? [...declared][0] : undefined
 }
@@ -143,6 +165,8 @@ export function ImportPreview({ account: asked }: { account?: string }) {
   const [amountsIn, setAmountsIn] = useState<Readonly<Record<string, AmountsIn>>>({})
   // Where the owner sent a group, by its `groupKey`, over what was preselected.
   const [routed, setRouted] = useState<Readonly<Record<string, string>>>({})
+  // What the owner typed for a group sent to « Nouveau compte », by its `groupKey`.
+  const [drafts, setDrafts] = useState<Readonly<Record<string, NewAccountDraft>>>({})
   // The commit found the reading gone (expired, or the server restarted).
   const [expired, setExpired] = useState(false)
 
@@ -151,7 +175,7 @@ export function ImportPreview({ account: asked }: { account?: string }) {
   const currency = totals.data?.base_currency ?? null
   const declared = accounts.data?.accounts ?? []
   const ids = useMemo(() => new Set(declared.map((entry) => entry.id)), [declared])
-  const ready = declared.length > 0
+  const ready = accounts.data !== undefined
 
   const read = useMutation({
     mutationFn: (next: readonly File[]) => dataApi.previewImport(next),
@@ -168,11 +192,44 @@ export function ImportPreview({ account: asked }: { account?: string }) {
     return found
   }, [preview, routed, ids, asked])
 
+  // The models are read once a group is sent to a new account, not before.
+  const creating = Object.values(targets).some((to) => to === NEW_ACCOUNT)
+  const models = useModelOffers(creating)
+
+  /**
+   * The accounts to create, one per group sent to « Nouveau compte »: what the
+   * owner typed, else the block as it opens, and what is wrong with its id —
+   * one declared, or one an earlier group already takes.
+   */
+  const creations = useMemo(() => {
+    const found: Record<string, { draft: NewAccountDraft; problem: MessageKey | null }> = {}
+    const taken = new Set(ids)
+    const filenames = preview?.files.map((entry) => entry.filename) ?? []
+    for (const group of preview?.accounts ?? []) {
+      const key = groupKey(group)
+      if (targets[key] !== NEW_ACCOUNT) continue
+      const draft =
+        drafts[key] ??
+        newAccountDraft(
+          {
+            name: group.name,
+            filename: filenames[group.files[0] ?? 0] ?? null,
+            firstDay: group.period?.from ?? null,
+          },
+          models.offers,
+        )
+      found[key] = { draft, problem: newAccountIdProblem(draft.id, taken) }
+      taken.add(draft.id.trim())
+    }
+    return found
+  }, [preview, targets, drafts, ids, models.offers])
+
   /** Read `next` again, all of them: every answer about the last reading is dropped. */
   const reading = (next: readonly File[]) => {
     setResolved({})
     setAmountsIn({})
     setRouted({})
+    setDrafts({})
     setTab('all')
     setAll(false)
     if (next.length === 0) read.reset()
@@ -180,7 +237,7 @@ export function ImportPreview({ account: asked }: { account?: string }) {
   }
 
   const commit = useMutation({
-    mutationFn: (token: string) => {
+    mutationFn: async (token: string) => {
       const associate: ImportResolution[] = Object.entries(resolved).map(([key, security]) => {
         const [file, row] = key.split(':').map(Number)
         return { file, row, security }
@@ -198,20 +255,39 @@ export function ImportPreview({ account: asked }: { account?: string }) {
         skip.push('unknown_security')
       }
       if (rows.some((row) => row.status === 'unreadable')) skip.push('unreadable')
+      // The registry models the new accounts picked are imported first (#1641,
+      // decision 2): the commit names models the instance holds.
+      const modelOf = await importedModels(
+        Object.values(creations).map(({ draft }) => models.resolve(draft.model)),
+        models,
+      )
+      if (modelOf.size > 0) void client.invalidateQueries({ queryKey: ['taxation-models'] })
+      const create: ImportCreation[] = Object.values(creations).map(({ draft }) => {
+        const model = modelOf.get(models.resolve(draft.model))
+        return {
+          id: draft.id.trim(),
+          ...(draft.label.trim() === '' ? {} : { label: draft.label.trim() }),
+          ...(model === undefined ? {} : { taxation_model_id: model }),
+          ...(draft.openedOn === '' ? {} : { opened_on: draft.openedOn }),
+        }
+      })
       // A named group sent to the account of its own name needs no route.
       const route: ImportRoute[] = []
       for (const group of preview?.accounts ?? []) {
-        const to = targets[groupKey(group)]
+        const key = groupKey(group)
+        const target = targets[key]
+        const to = target === NEW_ACCOUNT ? creations[key]?.draft.id.trim() : target
         if (to === undefined || to === group.name) continue
         route.push(
           group.name === null ? { file: group.files[0] ?? 0, to } : { name: group.name, to },
         )
       }
-      return dataApi.commitImport(token, associate, foreign, skip, route)
+      return dataApi.commitImport(token, associate, foreign, skip, route, create)
     },
     onSuccess: (receipt) => {
       // Every figure in the product is downstream of the ledger.
       void client.invalidateQueries()
+      const created = receipt.accounts_created ?? []
       toast.success(
         receipt.duplicate > 0
           ? t('import.doneWithDuplicates', {
@@ -219,6 +295,14 @@ export function ImportPreview({ account: asked }: { account?: string }) {
               duplicate: receipt.duplicate,
             })
           : t('import.done', { count: receipt.imported }),
+        created.length > 0
+          ? {
+              description: t('import.accountsCreated', {
+                count: created.length,
+                accounts: created.join(', '),
+              }),
+            }
+          : undefined,
       )
       void navigate({ to: '/ledger', search: {} })
     },
@@ -234,7 +318,7 @@ export function ImportPreview({ account: asked }: { account?: string }) {
   })
 
   // Files chosen on the empty ledger arrive here already picked: read them as
-  // soon as there is an account to send them to.
+  // soon as the accounts they may go to are known.
   useEffect(() => {
     if (!ready) return
     const handed = takeHandover()
@@ -257,20 +341,6 @@ export function ImportPreview({ account: asked }: { account?: string }) {
       {t('nav.ledger')}
     </Link>
   )
-
-  if (!ready) {
-    return (
-      <EmptyState
-        title={t('import.noAccount.title')}
-        description={t('import.noAccount.body')}
-        action={
-          <Link to="/accounts" search={{}} className="font-medium underline underline-offset-4">
-            {t('import.noAccount.link')}
-          </Link>
-        }
-      />
-    )
-  }
 
   /** The files in hand become `next`, and are all read again. */
   const hold = (next: readonly File[]) => {
@@ -341,7 +411,10 @@ export function ImportPreview({ account: asked }: { account?: string }) {
     )
   }
 
-  const options = declared.map((entry) => ({ value: entry.id, label: entry.label ?? entry.id }))
+  const options = [
+    ...declared.map((entry) => ({ value: entry.id, label: entry.label ?? entry.id })),
+    { value: NEW_ACCOUNT, label: t('import.groups.new') },
+  ]
   const filenames = preview.files.map((entry) => entry.filename)
   /** What a group is called on the page: the name read, or its file's name. */
   const groupName = (group: ImportPreviewAccount) =>
@@ -349,6 +422,8 @@ export function ImportPreview({ account: asked }: { account?: string }) {
   const waiting = preview.accounts
     .filter((group) => targets[groupKey(group)] === undefined)
     .map(groupName)
+  const refused = refusedIn(commit.error, creations, t)
+  const invalid = Object.values(creations).some(({ problem }) => problem !== null)
 
   return (
     <Reading
@@ -368,6 +443,13 @@ export function ImportPreview({ account: asked }: { account?: string }) {
             commit.reset()
             setRouted((current) => ({ ...current, [key]: to }))
           }}
+          creations={creations}
+          refused={refused.byGroup}
+          models={models}
+          onDraft={(key, next) => {
+            commit.reset()
+            setDrafts((current) => ({ ...current, [key]: next }))
+          }}
         />
       }
       tab={tab}
@@ -385,11 +467,11 @@ export function ImportPreview({ account: asked }: { account?: string }) {
         })
       }
       currency={currency}
-      waiting={waiting.length > 0}
+      waiting={waiting.length > 0 || invalid}
       amountsIn={amountsIn}
       onAmountsIn={(symbol, next) => setAmountsIn((current) => ({ ...current, [symbol]: next }))}
       pending={busy}
-      error={commit.error}
+      error={refused.said ? null : commit.error}
       addFiles={addFiles}
       onCommit={() => commit.mutate(preview.token)}
     />
@@ -409,6 +491,10 @@ function Groups({
   waiting,
   disabled,
   onRoute,
+  creations,
+  refused,
+  models,
+  onDraft,
 }: {
   groups: readonly ImportPreviewAccount[]
   name: (group: ImportPreviewAccount) => string
@@ -418,6 +504,12 @@ function Groups({
   waiting: readonly string[]
   disabled: boolean
   onRoute: (key: string, to: string) => void
+  /** The account each group sent to « Nouveau compte » creates, by `groupKey`. */
+  creations: Readonly<Record<string, Creation>>
+  /** What the server refused of each new account, by `groupKey` and field. */
+  refused: Readonly<Record<string, Partial<Record<NewAccountField, string>>>>
+  models: ModelOffers
+  onDraft: (key: string, next: NewAccountDraft) => void
 }) {
   const { t } = useI18n()
   const f = useFormatters()
@@ -441,38 +533,47 @@ function Groups({
                 })
               : null,
           ].filter(Boolean)
+          const creation = creations[key]
           return (
-            <li
-              key={key}
-              className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b py-2.5"
-            >
-              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                <span className="min-w-0 truncate font-medium">{called}</span>
-                <span className="fig text-sm text-muted-foreground">{facts.join(' · ')}</span>
-              </span>
-              <span className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                {to === undefined && group.name !== null && !group.declared ? (
-                  <span className="text-muted-foreground">
-                    {t('import.groups.undeclared', { name: group.name })}
-                  </span>
-                ) : null}
-                <span className="text-muted-foreground">{t('import.groups.to')}</span>
-                <span className={cn(disabled && 'pointer-events-none opacity-60')}>
-                  <FilterButton
-                    label={t('import.groups.label', { group: called })}
-                    options={
-                      to === undefined
-                        ? [{ value: '', label: t('import.into.choose') }, ...options]
-                        : options
-                    }
-                    neutral=""
-                    value={to ?? ''}
-                    onChange={(next) => {
-                      if (next !== '') onRoute(key, next)
-                    }}
-                  />
+            <li key={key} className="flex flex-col gap-4 border-b py-2.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                  <span className="min-w-0 truncate font-medium">{called}</span>
+                  <span className="fig text-sm text-muted-foreground">{facts.join(' · ')}</span>
                 </span>
-              </span>
+                <span className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                  <span className="text-muted-foreground">{t('import.groups.to')}</span>
+                  <span className={cn(disabled && 'pointer-events-none opacity-60')}>
+                    <FilterButton
+                      label={t('import.groups.label', { group: called })}
+                      options={
+                        to === undefined
+                          ? [{ value: '', label: t('import.into.choose') }, ...options]
+                          : options
+                      }
+                      neutral=""
+                      value={to ?? ''}
+                      onChange={(next) => {
+                        if (next !== '') onRoute(key, next)
+                      }}
+                    />
+                  </span>
+                </span>
+              </div>
+              {creation ? (
+                <div className="max-w-column pb-2">
+                  <NewAccountFields
+                    idPrefix={`import-new-${key.replace(/[^\w-]/g, '_')}`}
+                    draft={creation.draft}
+                    onChange={(next) => onDraft(key, next)}
+                    models={models}
+                    firstDay={group.period?.from ?? null}
+                    idProblem={creation.problem}
+                    errors={refused[key]}
+                    busy={disabled}
+                  />
+                </div>
+              ) : null}
             </li>
           )
         })}
@@ -484,6 +585,80 @@ function Groups({
       ) : null}
     </section>
   )
+}
+
+/** A group sent to « Nouveau compte »: what the owner typed, and what is wrong with its id. */
+interface Creation {
+  draft: NewAccountDraft
+  problem: MessageKey | null
+}
+
+/**
+ * The registry models among `picked` (`r:<registry id>`), imported in one call,
+ * as `{value → model id}`; the instance's own (`m:<id>`) are read off their
+ * value. A registry model the instance already holds under its name is skipped
+ * by the server, and found by that name in the catalogue.
+ */
+async function importedModels(
+  picked: readonly string[],
+  models: ModelOffers,
+): Promise<Map<string, string>> {
+  const found = new Map<string, string>()
+  const wanted = new Map<string, string>()
+  for (const value of picked) {
+    if (value.startsWith('m:')) found.set(value, value.slice(2))
+    const item = models.registryItem(value)
+    if (item) wanted.set(item.id, item.name)
+  }
+  if (wanted.size === 0) return found
+  const done = await accountsApi.importTaxationModels([...wanted.keys()])
+  const byName = new Map(done.models.map((model) => [model.name, model.id]))
+  if (done.skipped.length > 0) {
+    for (const model of (await accountsApi.taxationModels()).models) {
+      if (!byName.has(model.name)) byName.set(model.name, model.id)
+    }
+  }
+  for (const [id, name] of wanted) {
+    const model = byName.get(name)
+    if (model !== undefined) found.set(`r:${id}`, model)
+  }
+  return found
+}
+
+const REFUSED_FIELD: Record<string, NewAccountField> = {
+  id: 'id',
+  taxation_model_id: 'model',
+  opened_on: 'openedOn',
+}
+
+const REFUSED_SENTENCE: Record<NewAccountField, MessageKey> = {
+  id: 'accounts.form.id.taken',
+  model: 'accounts.newAccount.model.refused',
+  openedOn: 'accounts.newAccount.openedOn.refused',
+  label: 'accounts.form.required',
+}
+
+/**
+ * A commit's `422` about one account to create (`key: create`, with the
+ * `account` and the `field` it is about), as the sentence said beside that
+ * field of that group's block. `said` is whether it found one: the page then
+ * says nothing more above the table.
+ */
+function refusedIn(
+  error: unknown,
+  creations: Readonly<Record<string, Creation>>,
+  t: ReturnType<typeof useI18n>['t'],
+) {
+  const byGroup: Record<string, Partial<Record<NewAccountField, string>>> = {}
+  if (!(error instanceof ApiProblem) || error.status !== 422) return { byGroup, said: false }
+  const { key, account, field } = error.members
+  if (key !== 'create' || typeof account !== 'string') return { byGroup, said: false }
+  const named = typeof field === 'string' ? REFUSED_FIELD[field] : undefined
+  if (named === undefined) return { byGroup, said: false }
+  const group = Object.entries(creations).find(([, { draft }]) => draft.id.trim() === account)
+  if (group === undefined) return { byGroup, said: false }
+  byGroup[group[0]] = { [named]: t(REFUSED_SENTENCE[named]) }
+  return { byGroup, said: true }
 }
 
 interface ReadingProps {
