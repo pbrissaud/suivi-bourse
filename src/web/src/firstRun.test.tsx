@@ -778,6 +778,21 @@ describe('the walk resumes and can be found again', () => {
     expect(await screen.findByRole('heading', { name: 'Votre historique.' })).toBeInTheDocument()
   })
 
+  it('forgets a walk left before a reset, and resumes at the history once the currency is stored', async () => {
+    window.localStorage.setItem('suivi-bourse.first-run.left', '1')
+    withRegistry()
+    emptyInstall()
+    const { user } = await firstRun()
+    expect(window.localStorage.getItem('suivi-bourse.first-run.left')).toBeNull()
+
+    await next(user)
+    await within(screenOf()).findByRole('heading', { name: 'Votre historique.' })
+
+    cleanup()
+    renderApp()
+    expect(await screen.findByRole('heading', { name: 'Votre historique.' })).toBeInTheDocument()
+  })
+
   it('opens the history from the gesture on an empty install, and spends the address', async () => {
     withRegistry()
     emptyInstall()
