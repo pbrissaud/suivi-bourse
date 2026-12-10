@@ -710,6 +710,65 @@ describe('the accounts a statement names (#1774)', () => {
     )
   })
 
+  it('preselects the account whose label the statement names, and writes under its id', async () => {
+    server.use(
+      http.get(ROUTES.accounts, () =>
+        HttpResponse.json(
+          anAccountsPayload([
+            anAccount({ id: 'default', label: null }),
+            anAccount({ id: 'pea-bourso', label: 'PEA Bourso' }),
+          ]),
+        ),
+      ),
+    )
+    previewing(
+      aPreview([aRow({ account: 'pea bourso ' })], {
+        has_accounts: true,
+        accounts: [aGroup({ name: 'pea bourso ' })],
+      }),
+    )
+    const bodies = committing()
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    // Trimmed and case folded, the name is the label of one account: no block to fill.
+    expect(
+      await screen.findByRole('button', { name: 'Compte de pea bourso : PEA Bourso' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Libellé')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Importer 1 événement' }))
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        { token: 'tok-1', associate: [], route: [{ name: 'pea bourso ', to: 'pea-bourso' }] },
+      ]),
+    )
+  })
+
+  it('offers a new account when the name is the label of two accounts', async () => {
+    server.use(
+      http.get(ROUTES.accounts, () =>
+        HttpResponse.json(
+          anAccountsPayload([
+            anAccount({ id: 'pea-1', label: 'PEA Bourso' }),
+            anAccount({ id: 'pea-2', label: 'PEA Bourso' }),
+          ]),
+        ),
+      ),
+    )
+    previewing(
+      aPreview([aRow({ account: 'PEA Bourso' })], {
+        has_accounts: true,
+        accounts: [aGroup({ name: 'PEA Bourso' })],
+      }),
+    )
+    const { user } = renderApp({ url: '/ledger/import' })
+    await handOver(user)
+
+    expect(
+      await screen.findByRole('button', { name: 'Compte de PEA Bourso : Nouveau compte' }),
+    ).toBeInTheDocument()
+  })
+
   it('sends a file’s unnamed lines to the account of the address, by file', async () => {
     previewing(aPreview([aRow({ account: null })], { accounts: [aGroup()] }))
     const bodies = committing()

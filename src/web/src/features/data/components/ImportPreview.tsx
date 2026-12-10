@@ -14,8 +14,8 @@
  * The files are read against no account (#1774). Every account they name is a
  * group, and so are each file's unnamed lines; the « Comptes » section sends
  * each group to a declared account, and the commit carries that as `route`.
- * Or to « Nouveau compte » (#1775), which a group naming an undeclared account
- * is preselected to: the block `NewAccountFields` opens under its row, and the
+ * A group naming no account by id goes to the one account it names by label
+ * (#1794), else to « Nouveau compte » (#1775): the block `NewAccountFields` opens under its row, and the
  * commit carries the account as `create` — after the registry models picked
  * there are imported, so a new broker is one validation. The page therefore
  * works on an instance that holds nothing but `default`.
@@ -126,18 +126,48 @@ export function groupKey(group: ImportPreviewAccount): string {
  */
 const NEW_ACCOUNT = '+new'
 
+/** A label or a statement's account name as compared: trimmed, case folded. */
+function labelKey(text: string): string {
+  return text.trim().toLocaleLowerCase()
+}
+
+/**
+ * The declared accounts by label (#1794), for the labels exactly one of them
+ * carries: a label two accounts share names neither.
+ */
+function byLabel(
+  declared: readonly { id: string; label?: string | null }[],
+): ReadonlyMap<string, string> {
+  const found = new Map<string, string | null>()
+  for (const entry of declared) {
+    const label = entry.label?.trim()
+    if (!label) continue
+    const key = labelKey(label)
+    found.set(key, found.has(key) ? null : entry.id)
+  }
+  const unique = new Map<string, string>()
+  for (const [key, id] of found) if (id !== null) unique.set(key, id)
+  return unique
+}
+
 /**
  * Where a group goes before the owner says anything (#1774): a named group to
- * the declared account of that id, else to a new account (#1775); a file's
- * unnamed lines to the account the address names, else to the only account
- * there is. Otherwise unanswered.
+ * the declared account of that id, else to the only account whose label it is
+ * (#1794: the first run creates `pea-bourso` labelled « PEA Bourso », and the
+ * broker's next statement names « PEA Bourso » again), else to a new account
+ * (#1775); a file's unnamed lines to the account the address names, else to
+ * the only account there is. Otherwise unanswered.
  */
 function preselected(
   group: ImportPreviewAccount,
   declared: ReadonlySet<string>,
+  labels: ReadonlyMap<string, string>,
   asked: string | undefined,
 ): string | undefined {
-  if (group.name !== null) return declared.has(group.name) ? group.name : NEW_ACCOUNT
+  if (group.name !== null) {
+    if (declared.has(group.name)) return group.name
+    return labels.get(labelKey(group.name)) ?? NEW_ACCOUNT
+  }
   if (asked !== undefined && declared.has(asked)) return asked
   return declared.size === 1 ? [...declared][0] : undefined
 }
@@ -177,6 +207,7 @@ export function ImportPreview({ account: asked }: { account?: string }) {
   const currency = totals.data?.base_currency ?? null
   const declared = accounts.data?.accounts ?? []
   const ids = useMemo(() => new Set(declared.map((entry) => entry.id)), [declared])
+  const labels = useMemo(() => byLabel(declared), [declared])
   const ready = accounts.data !== undefined
 
   const read = useMutation({
@@ -189,10 +220,10 @@ export function ImportPreview({ account: asked }: { account?: string }) {
     const found: Record<string, string | undefined> = {}
     for (const group of preview?.accounts ?? []) {
       const key = groupKey(group)
-      found[key] = routed[key] ?? preselected(group, ids, asked)
+      found[key] = routed[key] ?? preselected(group, ids, labels, asked)
     }
     return found
-  }, [preview, routed, ids, asked])
+  }, [preview, routed, ids, labels, asked])
 
   // The models are read once a group is sent to a new account, not before.
   const creating = Object.values(targets).some((to) => to === NEW_ACCOUNT)
