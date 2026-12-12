@@ -42,7 +42,7 @@ dependencies = [
     # process, streamed to the front in the Vercel AI SDK's UI protocol. Pinned
     # like uvicorn: `agent_routes` subclasses its event stream, and the stream's
     # `sdk_version` is held to the front's `ai` major.
-    "pydantic-ai-slim[mcp,ui,openai,anthropic]==2.79.0",
+    "pydantic-ai-slim[mcp,ui,openai,anthropic]==2.80.0",
     # Traces, metrics and logs pushed over OTLP/HTTP when a collector is named
     # (`application/telemetry.py`). Pushed, never served: there is still no
     # `/metrics` (ADR-0033). The members below `app` take the API alone, which
