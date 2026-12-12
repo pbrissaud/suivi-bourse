@@ -1,5 +1,49 @@
 # Changelog
 
+## [5.5.0](https://github.com/pbrissaud/suivi-bourse/compare/v5.4.1...v5.5.0) (2026-12-12)
+
+
+### Features
+
+* **agent:** compare stored closes with the market's official close ([#1788](https://github.com/pbrissaud/suivi-bourse/issues/1788)) ([82071cd](https://github.com/pbrissaud/suivi-bourse/commit/82071cd74635c3011fdd0e192cce09480f8a2e6a)), closes [#1745](https://github.com/pbrissaud/suivi-bourse/issues/1745)
+* **agent:** give the agent a deterministic calculator ([#1779](https://github.com/pbrissaud/suivi-bourse/issues/1779)) ([7a757dd](https://github.com/pbrissaud/suivi-bourse/commit/7a757dd0f3347757ec7de603e5a0d6db77543ca2)), closes [#1742](https://github.com/pbrissaud/suivi-bourse/issues/1742)
+* **agent:** offer a bug report when a check finds a gap ([#1792](https://github.com/pbrissaud/suivi-bourse/issues/1792)) ([ca6bea5](https://github.com/pbrissaud/suivi-bourse/commit/ca6bea51ed3e057ad3acb8024817264371d073af))
+* **agent:** show the inputs behind the money-weighted return ([#1786](https://github.com/pbrissaud/suivi-bourse/issues/1786)) ([20ebf15](https://github.com/pbrissaud/suivi-bourse/commit/20ebf15123f329513e01a9a060f5f0b673bd0473)), closes [#1743](https://github.com/pbrissaud/suivi-bourse/issues/1743)
+* **agent:** show the inputs of a line's cost basis, realised gain and value ([#1790](https://github.com/pbrissaud/suivi-bourse/issues/1790)) ([bee833e](https://github.com/pbrissaud/suivi-bourse/commit/bee833edeae1b6d090a718387951d3713797bc86))
+* **api:** mark the one-shot events import as deprecated ([#1778](https://github.com/pbrissaud/suivi-bourse/issues/1778)) ([306743a](https://github.com/pbrissaud/suivi-bourse/commit/306743a8ada708790fbfc9664ab69409aa87361e)), closes [#1776](https://github.com/pbrissaud/suivi-bourse/issues/1776)
+* **import:** preview several statements without declared accounts, then create accounts and events in one commit ([#1780](https://github.com/pbrissaud/suivi-bourse/issues/1780)) ([1c611f9](https://github.com/pbrissaud/suivi-bourse/commit/1c611f9c0f9b5c5b768df2ac5151201ac42ffc50))
+* **web:** a first run that starts from the statements ([#1791](https://github.com/pbrissaud/suivi-bourse/issues/1791)) ([8590e4b](https://github.com/pbrissaud/suivi-bourse/commit/8590e4bcf0f024e7c631194bff1ee4bdc07f9f67)), closes [#1646](https://github.com/pbrissaud/suivi-bourse/issues/1646)
+* **web:** create the accounts a statement names from the import page ([#1789](https://github.com/pbrissaud/suivi-bourse/issues/1789)) ([d0bd547](https://github.com/pbrissaud/suivi-bourse/commit/d0bd5470cb8ebbb03a5c3a89e31b8c47f90133bc)), closes [#1775](https://github.com/pbrissaud/suivi-bourse/issues/1775)
+* **web:** preview several statements together on the import page ([#1785](https://github.com/pbrissaud/suivi-bourse/issues/1785)) ([b0c2e88](https://github.com/pbrissaud/suivi-bourse/commit/b0c2e88cf61125dbfe6e8969af182b02dc627882))
+* **web:** send each account a statement names to an existing account ([#1787](https://github.com/pbrissaud/suivi-bourse/issues/1787)) ([3bc1f85](https://github.com/pbrissaud/suivi-bourse/commit/3bc1f85dcf105aba2bc44e87b8aecf176c1722ea)), closes [#1774](https://github.com/pbrissaud/suivi-bourse/issues/1774)
+
+
+### Bug Fixes
+
+* **import:** replay a routed group against the account it goes to ([#1797](https://github.com/pbrissaud/suivi-bourse/issues/1797)) ([b3ce594](https://github.com/pbrissaud/suivi-bourse/commit/b3ce594c7c6cc9a6b7c190209d72dbf101ffde23))
+* **web:** forget a walk left before a reset when the first run stands ([#1796](https://github.com/pbrissaud/suivi-bourse/issues/1796)) ([e977a9a](https://github.com/pbrissaud/suivi-bourse/commit/e977a9a6c96b3e8e765063ac0d826419ea442664)), closes [#1795](https://github.com/pbrissaud/suivi-bourse/issues/1795)
+* **web:** preselect the account whose label a statement names ([#1801](https://github.com/pbrissaud/suivi-bourse/issues/1801)) ([44c94b4](https://github.com/pbrissaud/suivi-bourse/commit/44c94b42721ff352783f42c31e590a910f49b651)), closes [#1794](https://github.com/pbrissaud/suivi-bourse/issues/1794)
+
+
+### Dependencies
+
+* **app:** update dependency pydantic-ai-slim to v2.80.0 ([#1812](https://github.com/pbrissaud/suivi-bourse/issues/1812)) ([20a851e](https://github.com/pbrissaud/suivi-bourse/commit/20a851e0edf4ed1dc4df89367e3ad245b23effb7))
+* **app:** update dependency uvicorn to v0.56.0 ([#1803](https://github.com/pbrissaud/suivi-bourse/issues/1803)) ([11f9368](https://github.com/pbrissaud/suivi-bourse/commit/11f9368290b11c773ecbf33e8896d0b3af8edd27))
+* **website:** update pnpm to v12.27.0 ([#1771](https://github.com/pbrissaud/suivi-bourse/issues/1771)) ([a8cda4b](https://github.com/pbrissaud/suivi-bourse/commit/a8cda4b8087506353d505bb88a2a59715ac167e1))
+* **website:** update pnpm to v12.28.0 ([#1806](https://github.com/pbrissaud/suivi-bourse/issues/1806)) ([47a388b](https://github.com/pbrissaud/suivi-bourse/commit/47a388b081f858e768f47d584cbdd69f7acde234))
+* **web:** update dependency @ai-sdk/react to v4.0.198 ([#1810](https://github.com/pbrissaud/suivi-bourse/issues/1810)) ([5232ed8](https://github.com/pbrissaud/suivi-bourse/commit/5232ed8e986fd84ae1efa6142c08d9868491e3cb))
+* **web:** update dependency @tanstack/react-query to v5.108.6 ([#1798](https://github.com/pbrissaud/suivi-bourse/issues/1798)) ([1c4ab6e](https://github.com/pbrissaud/suivi-bourse/commit/1c4ab6e4387edbf22af3ce08ca7139419cb7dbc7))
+* **web:** update dependency @tanstack/react-query to v5.108.7 ([#1808](https://github.com/pbrissaud/suivi-bourse/issues/1808)) ([b540af6](https://github.com/pbrissaud/suivi-bourse/commit/b540af6979293d3bcac3d48ca96530ae96cb0653))
+* **web:** update dependency @tanstack/react-router to v1.171.0 ([#1770](https://github.com/pbrissaud/suivi-bourse/issues/1770)) ([ff9bb0c](https://github.com/pbrissaud/suivi-bourse/commit/ff9bb0c14096621e3f7bdedfdbc626677c2827f1))
+* **web:** update dependency ai to v7.1.3 ([#1811](https://github.com/pbrissaud/suivi-bourse/issues/1811)) ([be4d01c](https://github.com/pbrissaud/suivi-bourse/commit/be4d01c50a00093e4375d08df67ff12610710f50))
+* **web:** update dependency lucide-react to v1.89.0 ([#1807](https://github.com/pbrissaud/suivi-bourse/issues/1807)) ([cf7f50e](https://github.com/pbrissaud/suivi-bourse/commit/cf7f50e54d46426b957dd030b56e179799ac6ffb))
+* **web:** update dependency msw to v3.0.10 ([#1804](https://github.com/pbrissaud/suivi-bourse/issues/1804)) ([1cc440c](https://github.com/pbrissaud/suivi-bourse/commit/1cc440cfc9aeb6fd6ba25c6c2905d3fb4735e29d))
+* **web:** update dependency radix-ui to v1.8.3 ([#1799](https://github.com/pbrissaud/suivi-bourse/issues/1799)) ([4a4331c](https://github.com/pbrissaud/suivi-bourse/commit/4a4331cd230bb7bd4f82160841ed18e508b3f9c1))
+* **web:** update dependency radix-ui to v1.8.4 ([#1805](https://github.com/pbrissaud/suivi-bourse/issues/1805)) ([5bc43d6](https://github.com/pbrissaud/suivi-bourse/commit/5bc43d699acdd270cbbd41d6dc254eb303c0a86f))
+* **web:** update dependency shiki to v4.6.1 ([#1802](https://github.com/pbrissaud/suivi-bourse/issues/1802)) ([7e189cb](https://github.com/pbrissaud/suivi-bourse/commit/7e189cbfbbc2a2236161adb581552a3f503476f5))
+* **web:** update dependency vite to v8.4.2 ([#1809](https://github.com/pbrissaud/suivi-bourse/issues/1809)) ([f502586](https://github.com/pbrissaud/suivi-bourse/commit/f502586c54b3f997c070611a76308b996c5cbd84))
+* **web:** update fontsource monorepo to v5.3.1 ([#1800](https://github.com/pbrissaud/suivi-bourse/issues/1800)) ([1dcf4d2](https://github.com/pbrissaud/suivi-bourse/commit/1dcf4d2246237ef5be43e9c7656e7563a3a08f9b))
+
 ## [5.4.1](https://github.com/pbrissaud/suivi-bourse/compare/v5.4.0...v5.4.1) (2026-12-08)
 
 
