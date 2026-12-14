@@ -436,35 +436,45 @@ async function main() {
   process.exit(skipped.length ? 1 : 0)
 }
 
-// The walk — before any data, the only moment it exists.
+// The walk — before any data, the only moment it exists. Three steps and an
+// arrival; nothing but the currency is written, so the store stays empty.
 async function firstRun(page, sb) {
   log('first run')
+  const fileInput = async () => {
+    const { root } = await page.cdp.send('DOM.getDocument', { depth: -1 })
+    return until('a file input', async () => (await page.cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' })).nodeId || null)
+  }
   for (const lang of ['en', 'fr']) {
     await page.prefs({ lang, extra: { 'suivi-bourse.first-run.left': null } })
+    // The country follows navigator.languages.
+    await page.cdp.send('Network.setUserAgentOverride', { userAgent: page.userAgent, acceptLanguage: `${lang}-FR,${lang}` })
     await page.goto('/')
     await page.waitText(page.t('firstRun.currency.title'))
     await shot(page, 'first-run-currency')
   }
   await sb.put('/api/settings', { base_currency: 'EUR' })
-  // Step 2, the models: a reload resumes on it while none is held. Its country follows navigator.languages.
   for (const lang of ['en', 'fr']) {
+    // A reload resumes at the history once the currency is stored.
     await page.prefs({ lang, extra: { 'suivi-bourse.first-run.left': null } })
+    // Step 3 offers the registry models of this country again after the reload.
     await page.cdp.send('Network.setUserAgentOverride', { userAgent: page.userAgent, acceptLanguage: `${lang}-FR,${lang}` })
     await page.goto('/')
-    await page.waitText(page.t('firstRun.models.title'))
-    await page.waitText('PEA-PME')
-    await shot(page, 'first-run-taxation')
+    await page.waitText(page.t('firstRun.history.title'))
+    await page.cdp.send('DOM.setFileInputFiles', { nodeId: await fileInput(), files: [PREVIEW_FIXTURE] })
+    await page.waitText(page.t('firstRun.totals.BUY'))
+    await shot(page, 'first-run-history')
+    await page.click(page.t('firstRun.next'))
+    await page.waitText(page.t('firstRun.accounts.title'))
+    await page.waitText('PEA')
+    await shot(page, 'first-run-accounts')
+    // Left before the import button: a reload resumes at an empty history.
+    await page.goto('/')
+    await page.waitText(page.t('firstRun.history.title'))
+    await page.click(page.t('firstRun.history.later'))
+    await page.waitText(page.t('firstRun.arrival.title'))
+    await shot(page, 'first-run-arrival')
   }
   await sb.post('/api/taxation-models/registry', { ids: ['fr/pea', 'fr/compte-titres', 'fr/assurance-vie'] })
-  for (const lang of ['en', 'fr']) {
-    await page.prefs({ lang, extra: { 'suivi-bourse.first-run.left': null } })
-    await page.goto('/')
-    await page.waitText(page.t('firstRun.account.title'))
-    await shot(page, 'first-run-accounts')
-    await page.click(page.t('firstRun.account.skip'))
-    await page.waitText(page.t('firstRun.events.title'))
-    await shot(page, 'first-run-events')
-  }
   await page.prefs({ extra: { 'suivi-bourse.first-run.left': '1' } })
 }
 

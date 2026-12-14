@@ -1,82 +1,97 @@
 ---
 title: Premiers pas
-description: Répondre aux quatre questions du premier lancement et enregistrer vos premiers événements
+description: Choisir votre devise, apporter vos relevés de courtier et créer les comptes qu’ils nomment
 ---
 
-Au premier lancement, SuiviBourse pose quatre questions à la suite. Cette page
-vous guide à travers elles, puis montre ce qui se passe une fois vos premiers
-événements enregistrés.
+Au premier lancement, SuiviBourse vous guide en trois étapes : votre devise,
+votre historique, puis vos comptes. Cette page les suit, puis montre ce qui se
+passe une fois vos événements enregistrés.
 
-Seule la première question est obligatoire. Vous pouvez passer les trois autres
-et y revenir plus tard.
+Seule la première étape est obligatoire. Rien d’autre que la devise n’est
+enregistré avant le bouton d’import de la dernière étape.
 
-## Choisir votre devise de base {#currency}
+## Choisir votre pays et votre devise {#currency}
 
-![Étape 1 sur 4, qui demande dans quelle devise vous tenez vos comptes](/img/app/fr/first-run-currency.png)
+![Étape 1 sur 3, Votre pays, votre devise, avec Pays et Devise côte à côte](/img/app/fr/first-run-currency.png)
 
-SuiviBourse exprime tous les chiffres dans une seule devise, la devise de base.
-Les cours cotés dans une autre devise y sont convertis.
+SuiviBourse exprime chaque chiffre dans une seule devise, la devise de base. Les
+cours cotés dans une autre devise y sont convertis.
 
-1. Dans **Devise**, choisissez la devise de vos comptes. Le champ en propose une
-   d’après la langue de votre navigateur.
-2. Cliquez sur **Continuer**.
-
-Une fois enregistrée, la devise de base ne peut plus être changée dans
-l’application. Chaque montant que vous saisissez est lu dans cette devise :
-choisissez-la avec soin.
-
-L’application n’affiche que cet écran tant que vous n’avez pas répondu.
-
-## Choisir vos modèles d’imposition {#taxation}
-
-![Étape 2 sur 4, qui liste les modèles d’imposition publiés pour un pays](/img/app/fr/first-run-taxation.png)
-
-Un modèle d’imposition indique à SuiviBourse comment un gain est imposé à la
-vente, pour afficher ce que vous garderiez après impôt.
-
-1. Dans **Pays**, choisissez votre pays. La liste montre les modèles publiés pour lui.
-2. Cochez les modèles qui correspondent à vos comptes. Chaque ligne indique son taux.
+1. Dans **Pays**, vérifiez votre pays. Il est proposé d’après votre navigateur,
+   et en choisir un remplit sa devise.
+2. Dans **Devise**, vérifiez la devise dans laquelle vous tenez vos comptes.
 3. Cliquez sur **Continuer**.
 
-Pour continuer sans modèle, cliquez sur **Continuer** sans rien cocher. Pour
-écrire le vôtre, cliquez sur **Écrire mon propre modèle** : le parcours se ferme
-et **Réglages** s’ouvre. Voir [Votre modèle d’imposition](./your-taxation-model.mdx).
+Une fois enregistrée, la devise de base ne peut plus changer dans l’app. Chaque
+montant saisi est lu dans cette devise : choisissez-la avec soin. Le pays n’est
+pas enregistré : il choisit seulement les modèles d’imposition proposés à
+l’étape 3.
 
-## Créer votre premier compte {#account}
+L’app n’affiche que cet écran tant que vous n’avez pas répondu.
 
-![Étape 3 sur 4, avec les champs Identifiant, Libellé et Modèle d’imposition](/img/app/fr/first-run-accounts.png)
+## Apporter votre historique {#history}
+
+![Étape 2 sur 3, Votre historique, avec un relevé lu et ses événements comptés par type](/img/app/fr/first-run-history.png)
+
+Déposez un ou plusieurs relevés, `.csv` ou `.xlsx`, sur la zone en pointillés,
+ou cliquez dessus pour les choisir. **Format attendu** et **Fichier d’exemple**
+montrent à quoi doit ressembler un relevé : voir
+[Format de fichier](./import-your-events.mdx#format).
+
+Les relevés sont lus ensemble, et rien n’est encore écrit. Pour chaque fichier,
+vous voyez les comptes qu’il nomme, le nombre d’événements et la période
+couverte, et les lignes écartées avec leur raison. En dessous, les événements
+sont comptés par type, et **Déjà présents** compte ceux que l’app a déjà.
+**Voir chaque ligne** les liste un par un.
+
+- Un titre que l’app ne trouve pas affiche son ISIN et un bouton **Associer**,
+  pour lui dire de quel titre il s’agit.
+- Un problème qui empêcherait l’import, comme vendre plus de parts que les
+  relevés n’en ont acheté, s’affiche en rouge.
+- **Ajouter un relevé** ajoute un fichier. Cliquez sur **Continuer** quand la
+  lecture est juste.
+
+Pas de relevé sous la main ? Cliquez sur **Plus tard** : vous arrivez au
+dernier écran sans rien importer.
+
+## Créer vos comptes {#accounts}
+
+![Étape 3 sur 3, Vos comptes, avec un bloc par compte que nomme le relevé](/img/app/fr/first-run-accounts.png)
 
 Un compte est l’endroit où vos événements sont enregistrés, par exemple un
-compte-titres ou un PEA.
+compte-titres ou un PEA. Cette étape affiche un bloc par compte que nomment vos
+relevés, rempli d’après eux :
 
-1. Dans **Identifiant**, tapez un identifiant court comme `broker-a`. Utilisez
-   des lettres, des chiffres, `-`, `_` et `.`, sans espace. Il ne change plus ensuite.
-2. Dans **Libellé**, tapez le nom à afficher à l’écran (facultatif).
-3. Dans **Modèle d’imposition**, choisissez l’un des modèles cochés, ou **Aucun modèle**.
-4. Cliquez sur **Continuer**.
+- **Libellé**, le nom affiché à l’écran (facultatif), prérempli avec le nom lu.
+- **Ouvert le**, prérempli avec le jour du premier événement.
+- **Modèle d’imposition**, présélectionné d’après le nom du compte parmi les
+  modèles publiés pour votre pays, ou **Aucun modèle**. La règle du modèle
+  choisi s’affiche sous le champ. Voir
+  [Votre modèle d’imposition](./your-taxation-model.mdx).
+- **Identifiant**, tiré du nom. Cliquez sur **Modifier** pour le changer :
+  lettres, chiffres, `-`, `_` et `.`, sans espace. Il ne peut plus changer
+  ensuite.
 
-Pour continuer sans compte, cliquez sur **Passer cette étape**. Vos événements
-vont alors dans le compte **Non affecté**, et vous pourrez les déplacer plus
-tard. Voir [Comptes](./accounts.mdx).
+Cliquez sur **Importer _n_ événements**. Les modèles choisis sont ajoutés, puis
+les comptes et les événements sont écrits ensemble. Si quelque chose est
+refusé, rien n’est écrit et la raison s’affiche à côté du champ.
 
-## Ajouter vos premiers événements {#events}
+## C’est en place {#arrival}
 
-![Étape 4 sur 4, qui propose d’importer un relevé, de saisir à la main ou de le faire plus tard](/img/app/fr/first-run-events.png)
+![C’est en place après Plus tard : aucun événement, avec le code d’accès et les fonds de comparaison](/img/app/fr/first-run-arrival.png)
 
-Choisissez d’où viennent vos premiers événements :
+Le dernier écran résume ce qui a été mis en place :
 
-| Choix | Ce qui s’ouvre |
+| Ligne | Ce qu’elle dit |
 |---|---|
-| **Importer un relevé** | La page d’import, pour un fichier `.csv` ou Excel. Voir [Importer vos événements](./import-your-events.mdx). |
-| **Saisir à la main** | Le formulaire d’événement du **Grand livre**, pour un versement ou un achat. Voir [Grand livre](./ledger.mdx). |
-| **Plus tard** | Le **Tableau de bord**. Vous pouvez ajouter des événements depuis le **Grand livre** à tout moment. |
+| **Grand livre** | Combien d’événements ont été écrits, et dans quels comptes. Après **Plus tard**, **Aucun événement** avec un bouton **Importer** qui vous ramène à votre historique. |
+| **Cours** | Après un import, où en est la reconstruction de l’historique des cours. |
+| **Code d’accès** | S’il est défini. Voir [Sécuriser l’accès](./secure-access.mdx). |
+| **Fonds de comparaison** | Les fonds auxquels votre portefeuille est comparé. Voir [Comparaison](./benchmark.mdx). |
 
-Commencez par un événement **Versement** pour l’argent versé sur le compte, puis
-vos achats. Sans versements, l’application ne peut calculer ni votre versé net
-ni vos rendements.
-
-Si vous quittez le parcours avant la fin, le **Tableau de bord** vide propose
-**Reprendre la mise en place**.
+Cliquez sur **Ouvrir le tableau de bord**. Si vous êtes parti sans importer, le
+**Tableau de bord** vide propose **Reprendre la mise en place**, qui rouvre
+votre historique.
 
 ## Ce qui se passe ensuite {#next}
 

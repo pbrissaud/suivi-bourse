@@ -1,79 +1,92 @@
 ---
 title: First steps
-description: Answer the four questions of the first launch and record your first events
+description: Choose your currency, bring in your broker statements and create the accounts they name
 ---
 
-The first time you open SuiviBourse, it asks four questions in a row. This page
-walks you through them, then shows what happens once your first events are in.
+The first time you open SuiviBourse, it walks you through three steps: your
+currency, your history, then your accounts. This page follows them, then shows
+what happens once your events are in.
 
-Only the first question is required. You can skip the other three and come back
-to them later.
+Only the first step is required. Nothing but the currency is saved until you
+click the import button on the last step.
 
-## Choose your base currency {#currency}
+## Choose your country and currency {#currency}
 
-![Step 1 of 4, asking which currency you keep your accounts in](/img/app/en/first-run-currency.png)
+![Step 1 of 3, Your country, your currency, with Country and Currency side by side](/img/app/en/first-run-currency.png)
 
 SuiviBourse reports every figure in one currency, the base currency. Prices
 quoted in another currency are converted into it.
 
-1. In **Currency**, pick the currency your accounts are kept in. The field
-   suggests one from your browser's language.
-2. Click **Continue**.
+1. In **Country**, check your country. It is suggested from your browser, and
+   picking one fills in its currency.
+2. In **Currency**, check the currency your accounts are kept in.
+3. Click **Continue**.
 
 Once saved, the base currency cannot be changed in the app. Every amount you
-record is read in that currency, so pick it with care.
+record is read in that currency, so pick it with care. The country is not
+saved: it only chooses the taxation models offered in step 3.
 
 The app shows only this screen until you answer.
 
-## Pick your taxation models {#taxation}
+## Bring in your history {#history}
 
-![Step 2 of 4, listing the taxation models published for one country](/img/app/en/first-run-taxation.png)
+![Step 2 of 3, Your history, with one statement read and its events counted by type](/img/app/en/first-run-history.png)
 
-A taxation model tells SuiviBourse how a gain is taxed when you sell, so it can
-show what you would keep after tax.
+Drop one or several statements, `.csv` or `.xlsx`, on the dashed zone, or click
+it to pick them. **Expected format** and **Sample file** show what a statement
+must look like: see [File format](./import-your-events.mdx#format).
 
-1. In **Country**, pick your country. The list shows the models published for it.
-2. Tick the models that match your accounts. Each line shows its rate.
-3. Click **Continue**.
+The statements are read together and nothing is written yet. For each file you
+see the accounts it names, the number of events and the period they cover, and
+the lines left out with the reason. Below, the events are counted by type, and
+**Already there** counts the ones the app already holds. **See every line**
+lists them one by one.
 
-To go on without a model, click **Continue** with nothing ticked. To write your
-own, click **Write my own model**: it closes the walk and opens **Settings**.
-See [Your taxation model](./your-taxation-model.mdx).
+- A security the app cannot find shows its ISIN and an **Associate** button, to
+  tell it which security it is.
+- A problem that would stop the import, such as selling more shares than the
+  statements bought, is shown in red.
+- **Add a statement** adds a file. Click **Continue** when the reading is
+  right.
 
-## Create your first account {#account}
+No statement at hand? Click **Later**: you go to the last screen with nothing
+imported.
 
-![Step 3 of 4, with the Identifier, Label and Taxation model fields](/img/app/en/first-run-accounts.png)
+## Create your accounts {#accounts}
+
+![Step 3 of 3, Your accounts, with one block per account the statement names](/img/app/en/first-run-accounts.png)
 
 An account is where your events are recorded, for example a brokerage account
-or a tax-sheltered savings plan.
+or a tax-sheltered savings plan. This step shows one block per account your
+statements name, filled in from them:
 
-1. In **Identifier**, type a short id such as `broker-a`. Use letters, digits,
-   `-`, `_` and `.`, with no space. You cannot change it afterwards.
-2. In **Label**, type the name to show on screen (optional).
-3. In **Taxation model**, pick one of the models you ticked, or **No model**.
-4. Click **Continue**.
+- **Label**, the name shown on screen (optional), prefilled with the name read.
+- **Opened on**, prefilled with the day of the first event.
+- **Taxation model**, preselected from the account's name among the models
+  published for your country, or **No model**. The rule of the chosen model
+  shows under the field. See [Your taxation model](./your-taxation-model.mdx).
+- **Identifier**, derived from the name. Click **Edit** to change it: letters,
+  digits, `-`, `_` and `.`, with no space. It cannot be changed afterwards.
 
-To go on without an account, click **Skip this step**. Your events then go into
-the **Unassigned** account, and you can move them later. See
-[Accounts](./accounts.mdx).
+Click **Import _n_ events**. The models you picked are added, then the accounts
+and the events are written together. If anything is refused, nothing is
+written and the reason shows beside the field.
 
-## Add your first events {#events}
+## It's in place {#arrival}
 
-![Step 4 of 4, offering to import a statement, enter by hand or do it later](/img/app/en/first-run-events.png)
+![It's in place after Later: no events yet, with the access code and the comparison funds](/img/app/en/first-run-arrival.png)
 
-Choose where your first events come from:
+The last screen sums up what was set up:
 
-| Choice | What it opens |
+| Line | What it says |
 |---|---|
-| **Import a statement** | The import page, for a `.csv` or Excel file. See [Import your events](./import-your-events.mdx). |
-| **Enter by hand** | The event form on the **Ledger**, for a deposit or a purchase. See [Ledger](./ledger.mdx). |
-| **Later** | The **Dashboard**. You can add events from the **Ledger** at any time. |
+| **Ledger** | How many events were written, and in which accounts. After **Later**, **No events** with an **Import** button that takes you back to your history. |
+| **Prices** | After an import, how far the price history has been rebuilt. |
+| **Access code** | Whether one is set. See [Secure access](./secure-access.mdx). |
+| **Comparison funds** | The funds your portfolio is compared with. See [Comparison](./benchmark.mdx). |
 
-Start with a **Cash in** event for the money you paid into the account, then
-your purchases. Without deposits, the app cannot compute your net contributed
-amount or your returns.
-
-If you leave the walk early, the empty **Dashboard** offers **Resume the set-up**.
+Click **Open the dashboard**. If you left without importing, the empty
+**Dashboard** offers **Resume the set-up**, which reopens your history.
 
 ## What happens next {#next}
 

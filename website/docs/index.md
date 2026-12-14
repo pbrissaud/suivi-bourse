@@ -16,7 +16,7 @@ on your own machine.
 
 ## Using SuiviBourse {#using}
 
-- [First steps](./first-steps.mdx): the questions of the first launch and your first events.
+- [First steps](./first-steps.mdx): the first launch, from your currency to your statements.
 - [Dashboard](./dashboard.mdx): your portfolio value, its chart and its gain.
 - [Shares](./shares.mdx): every line you hold, and the page of each security.
 - [Accounts](./accounts.mdx): create your accounts and read each one.

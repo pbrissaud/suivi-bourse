@@ -16,7 +16,7 @@ Il tourne dans un seul conteneur, sur votre propre machine.
 
 ## Utiliser SuiviBourse {#using}
 
-- [Premiers pas](./first-steps.mdx) : les questions du premier lancement et vos premiers événements.
+- [Premiers pas](./first-steps.mdx) : le premier lancement, de votre devise à vos relevés.
 - [Tableau de bord](./dashboard.mdx) : la valeur de votre portefeuille, son graphique et son gain.
 - [Titres](./shares.mdx) : chaque ligne détenue, et la page de chaque titre.
 - [Comptes](./accounts.mdx) : créer vos comptes et lire chacun d’eux.
