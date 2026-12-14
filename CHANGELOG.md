@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.5.1](https://github.com/pbrissaud/suivi-bourse/compare/v5.5.0...v5.5.1) (2026-12-14)
+
+
+### Dependencies
+
+* **app:** update dependency pydantic-ai-slim to v2.81.0 ([#1825](https://github.com/pbrissaud/suivi-bourse/issues/1825)) ([513f604](https://github.com/pbrissaud/suivi-bourse/commit/513f60441585a287915463f4b1c7e8070db454e0))
+
 ## [5.5.0](https://github.com/pbrissaud/suivi-bourse/compare/v5.4.1...v5.5.0) (2026-12-14)
 
 
