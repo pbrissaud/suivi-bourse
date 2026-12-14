@@ -13,6 +13,70 @@ The version 4 history is not merged in here. It stays with the
 [version 4 documentation](/docs/v4/changelog), where the releases it announces
 can still be run.
 
+## 5.5 — Start from your statements, check the figures
+
+A release on top of 5.4.1, centred on importing broker statements and on an
+agent that can check the app's figures. Same mounts: pull the image and restart
+the container. Read **Before you upgrade** if a script of yours imports events.
+
+### Several statements at once
+
+- **Drop them all together.** The import page takes several files in one go.
+  They are read and previewed together, with a column naming the file of each
+  line, and you can add or remove a file before importing. A line found twice
+  across the batch says where its first copy is.
+- **Each account a statement names goes where you say.** The **Import into**
+  picker is gone: the page lists the accounts the files name and lets you send
+  each one to an account you already have. A name that matches an account's id
+  or label is picked for you.
+- **Or create the account right there.** Choose **New account** for a group and
+  fill in its label, opening day and taxation model, prefilled from the
+  statement. The accounts and the events are written together, or not at all.
+- **Problems are shown before you import.** A sale of more shares than the
+  account holds, or a line the app can't take, is named above the table and
+  holds the import button: [Read the preview](./import-your-events#preview).
+
+### A first run that starts from your history
+
+The first run is now three steps: your country and currency, then your
+statements, then the accounts they name. Nothing but the currency is stored
+until you press **Import**. **Later** skips the statements and lets you import
+them from the dashboard afterwards: [First steps](./first-steps).
+
+### An agent that checks the figures
+
+Ask whether a figure is right and the agent can now check it, instead of
+repeating it:
+
+- **Your return.** It lists the deposits, withdrawals and the value held behind
+  the money-weighted return of the portfolio or of an account, recomputes the
+  rate, and says whether it matches.
+- **A line.** It shows the buys, sells and grants behind a line's cost basis,
+  realised gain and value, and how they were computed.
+- **Stored prices.** It compares the closes the app stored for a security with
+  the market's official close, day by day, over up to a month.
+- **A calculator.** Every figure it works out now goes through a calculator that
+  shows its sum, so it never computes in its head.
+
+When a check finds a gap, it says so plainly and offers to draft a bug report.
+The draft names the figure or the security and the day, never your amounts:
+[Ask a question](./agent#ask).
+
+### Fixes
+
+- **A sale in a later statement** from a broker set up during the first run no
+  longer reads as selling shares the account doesn't hold once you send it to
+  the right account.
+- **Resetting the instance** brings the first run back where it should, even if
+  you had skipped it before in the same browser.
+
+### Before you upgrade
+
+The one-shot import route, `POST /api/events/import`, is deprecated. It still
+works, and now says so in its answer headers. Move a script that uses it to the
+preview and commit routes:
+[From a script](./import-your-events#script).
+
 ## 5.4.1 — A quieter agent
 
 A small release on top of 5.4, with fixes to the agent only. Same mounts: pull
