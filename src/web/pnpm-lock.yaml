@@ -241,7 +241,7 @@ importers:
         version: 9.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       ai:
         specifier: ^7.0.137
-        version: 7.1.8(zod@4.6.7)
+        version: 7.1.9(zod@4.6.7)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -290,7 +290,7 @@ importers:
         version: 2.6.10
       '@shadcn/helpers':
         specifier: ^0.3.0
-        version: 0.3.0(ai@7.1.8(zod@4.6.7))
+        version: 0.3.0(ai@7.1.9(zod@4.6.7))
       '@tailwindcss/vite':
         specifier: ^4.3.3
         version: 4.3.5(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0))
@@ -5378,9 +5378,9 @@ snapshots:
 
   '@sec-ant/readable-stream@0.4.1': {}
 
-  '@shadcn/helpers@0.3.0(ai@7.1.8(zod@4.6.7))':
+  '@shadcn/helpers@0.3.0(ai@7.1.9(zod@4.6.7))':
     optionalDependencies:
-      ai: 7.1.8(zod@4.6.7)
+      ai: 7.1.9(zod@4.6.7)
 
   '@shadcn/react@0.3.1(@types/react@19.3.4)(react@19.3.1)':
     optionalDependencies:
