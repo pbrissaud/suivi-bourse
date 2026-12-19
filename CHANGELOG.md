@@ -1,5 +1,29 @@
 # Changelog
 
+## [5.5.2](https://github.com/pbrissaud/suivi-bourse/compare/v5.5.1...v5.5.2) (2026-12-19)
+
+
+### Dependencies
+
+* **app:** update dependency urllib3 to v2.8.1 ([#1839](https://github.com/pbrissaud/suivi-bourse/issues/1839)) ([22fe52d](https://github.com/pbrissaud/suivi-bourse/commit/22fe52db2953aa42f5c17ed0a986d3683bd8d107))
+* **app:** update dependency uvicorn to v0.57.0 ([#1838](https://github.com/pbrissaud/suivi-bourse/issues/1838)) ([1c67dbb](https://github.com/pbrissaud/suivi-bourse/commit/1c67dbb65198848ca20ca867a0d003da8dffb4f3))
+* **app:** update dependency uvicorn to v0.58.0 ([#1846](https://github.com/pbrissaud/suivi-bourse/issues/1846)) ([cb95a95](https://github.com/pbrissaud/suivi-bourse/commit/cb95a9502934648c4fc9f6fd27ce5ed3e3fa1cc0))
+* **repo:** update docker/github-builder action to v1.22.0 ([#1849](https://github.com/pbrissaud/suivi-bourse/issues/1849)) ([8cec156](https://github.com/pbrissaud/suivi-bourse/commit/8cec1568858276e7dd2b3d35e6b1206bae2d8275))
+* **web:** update dependency @ai-sdk/react to v4.0.201 ([#1827](https://github.com/pbrissaud/suivi-bourse/issues/1827)) ([9b7e7e3](https://github.com/pbrissaud/suivi-bourse/commit/9b7e7e3041e478516ae1e7d95c3f8c4df82510ed))
+* **web:** update dependency @ai-sdk/react to v4.0.203 ([#1841](https://github.com/pbrissaud/suivi-bourse/issues/1841)) ([7766261](https://github.com/pbrissaud/suivi-bourse/commit/77662616e4552481699f5e55b343b49c9271f9ee))
+* **web:** update dependency @ai-sdk/react to v4.0.204 ([#1847](https://github.com/pbrissaud/suivi-bourse/issues/1847)) ([d53f634](https://github.com/pbrissaud/suivi-bourse/commit/d53f6343aaf2d8aa876e5f92b9debe7cc8d87d89))
+* **web:** update dependency @types/react to v19.3.4 ([#1835](https://github.com/pbrissaud/suivi-bourse/issues/1835)) ([f10b734](https://github.com/pbrissaud/suivi-bourse/commit/f10b734e50d4d74ee1e3145e18276ec2501d28eb))
+* **web:** update dependency ai to v7.1.5 ([#1828](https://github.com/pbrissaud/suivi-bourse/issues/1828)) ([e9d378e](https://github.com/pbrissaud/suivi-bourse/commit/e9d378e3548ec5be0601521775d44e0ec5a487e6))
+* **web:** update dependency ai to v7.1.7 ([#1842](https://github.com/pbrissaud/suivi-bourse/issues/1842)) ([b865029](https://github.com/pbrissaud/suivi-bourse/commit/b865029b0b224871f1d3a3d3811977cb353a6d06))
+* **web:** update dependency ai to v7.1.8 ([#1848](https://github.com/pbrissaud/suivi-bourse/issues/1848)) ([1f00846](https://github.com/pbrissaud/suivi-bourse/commit/1f008468b6f6726afecd6fd7971a13efd08b0b42))
+* **web:** update dependency lucide-react to v1.91.0 ([#1833](https://github.com/pbrissaud/suivi-bourse/issues/1833)) ([13b577f](https://github.com/pbrissaud/suivi-bourse/commit/13b577f2f232b19bd0e4d65f46c3cb335d5cac8d))
+* **web:** update dependency lucide-react to v1.93.0 ([#1844](https://github.com/pbrissaud/suivi-bourse/issues/1844)) ([bfb6294](https://github.com/pbrissaud/suivi-bourse/commit/bfb629451ed814af0c74195ac1a78f3c6ac85465))
+* **web:** update dependency msw to v3.0.11 ([#1837](https://github.com/pbrissaud/suivi-bourse/issues/1837)) ([9cac684](https://github.com/pbrissaud/suivi-bourse/commit/9cac6845bf3705fce411c36db5b49d9960554394))
+* **web:** update dependency tw-animate-css to v1.5.0 ([#1845](https://github.com/pbrissaud/suivi-bourse/issues/1845)) ([7bc4fd5](https://github.com/pbrissaud/suivi-bourse/commit/7bc4fd5fdb498a19f579cdfb7287f472d2b4a3e1))
+* **web:** update dependency vite to v8.4.3 ([#1836](https://github.com/pbrissaud/suivi-bourse/issues/1836)) ([ef89c1f](https://github.com/pbrissaud/suivi-bourse/commit/ef89c1fa98f6da5638bb14917eb56fccbade896a))
+* **web:** update dependency vite to v8.4.4 ([#1840](https://github.com/pbrissaud/suivi-bourse/issues/1840)) ([e0afc39](https://github.com/pbrissaud/suivi-bourse/commit/e0afc39ba7c2ad26f5585e1a23a6bc85f13d6427))
+* **web:** update dnd-kit monorepo to v0.5.4 ([#1832](https://github.com/pbrissaud/suivi-bourse/issues/1832)) ([6c33991](https://github.com/pbrissaud/suivi-bourse/commit/6c33991aa8173ad996809bd1d02f5c38b76aa26e))
+
 ## [5.5.1](https://github.com/pbrissaud/suivi-bourse/compare/v5.5.0...v5.5.1) (2026-12-14)
 
 
