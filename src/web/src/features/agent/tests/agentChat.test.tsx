@@ -302,7 +302,7 @@ describe('the states (4A)', () => {
           models: [
             params.id === 'p2'
               ? { id: 'qwen3:14b', name: 'Qwen 14b' }
-              : { id: 'claude-opus-5', name: 'Claude Opus' },
+              : { id: 'claude-opus-5-6', name: 'Claude Opus' },
           ],
           preselected: null,
           elapsed_ms: 12,
