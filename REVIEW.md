@@ -43,8 +43,6 @@ Each one is a refusal, not a suggestion.
 
 ### `**/*.py`
 
-Check these invariants. Each one is a refusal, not a suggestion.
-
 ONE CLOCK, AND IT IS UTC.
 - No `datetime.today()`, `datetime.utcnow()`, `time.localtime()`, nor
   a bare `datetime.now()` with no timezone. Every read of the clock is

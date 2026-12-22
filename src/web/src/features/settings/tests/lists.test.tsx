@@ -28,7 +28,7 @@ const provider = (overrides: Partial<AgentProvider> = {}): AgentProvider => ({
   label: null,
   kind: 'anthropic',
   base_url: null,
-  default_model: 'claude-sonnet-4-5',
+  default_model: 'claude-opus-5-6',
   is_default: true,
   last_test_at: null,
   key: { set: true, last4: '9f2a', set_at: '2026-11-01T08:00:00+00:00' },

@@ -59,6 +59,15 @@ def test_anthropic_is_an_anthropic_model():
     assert isinstance(agent.build_model(config('anthropic')), AnthropicModel)
 
 
+@pytest.mark.parametrize('name', ['claude-opus-5-6', 'claude-sonnet-5-6'])
+def test_a_5_6_model_is_never_sent_a_forced_tool_choice(name):
+    """pydantic-ai 2.82 reads the 5.6 models as Opus 5 / Sonnet 5, which take
+    a forced ``tool_choice``; the 5.6 models answer it with a 400."""
+    model = agent.build_model({**config('anthropic'), 'model': name})
+    assert not model.profile['supports_forced_tool_choice']
+    assert model.profile['thinking_always_enabled']
+
+
 def test_openai_answers_on_responses_and_a_compatible_endpoint_on_chat():
     """OpenAI refuses tools on Chat Completions while GPT-5.4 and later
     reason; a gateway may serve Chat Completions only."""
@@ -928,7 +937,7 @@ def only(tmp_path, model_for, answer, thinking):
     return run_turns(tmp_path, [(model_for, answer, thinking, ANSWER_EVENTS)])[0]
 
 
-@pytest.mark.parametrize('name', ['claude-opus-5-5', 'claude-sonnet-5-5'])
+@pytest.mark.parametrize('name', ['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5'])
 def test_an_anthropic_model_thinks_adaptively_at_the_chosen_effort(tmp_path, name):
     sent = only(tmp_path, anthropic(name), ANSWER, 'low')
 
@@ -1148,3 +1157,32 @@ def test_the_probe_fetcher_is_bounded(monkeypatch):
 
     assert agent.search_fetch(SEARX) == b'{}'
     assert seen == {'url': SEARX, 'most': agent.SEARCH_MAX_BYTES}
+
+
+@pytest.mark.parametrize('failures, expected', [(1, 'second'), (2, None)])
+def test_the_extractor_asks_again_once_after_a_schema_enforcement_stop(
+        failures, expected):
+    """Claude 5.6 ends output that never matched its schema on
+    ``schema_enforcement_failed``, which pydantic-ai 2.82 does not know: the
+    response is dropped and asked once more, then the run fails."""
+    import asyncio
+
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+    from pydantic_ai.messages import ModelResponse, TextPart
+    from pydantic_ai.models.function import FunctionModel
+    calls = []
+
+    def answer(messages, info):
+        calls.append(1)
+        if len(calls) <= failures:
+            return ModelResponse(
+                parts=[TextPart('{"cut')],
+                provider_details={'finish_reason': 'schema_enforcement_failed'})
+        return ModelResponse(parts=[TextPart('second')])
+    extractor = agent.build_extractor(FunctionModel(answer), str, 'Read.')
+    if expected is None:
+        with pytest.raises(UnexpectedModelBehavior, match='never matched'):
+            asyncio.run(extractor.run('text'))
+    else:
+        assert asyncio.run(extractor.run('text')).output == expected
+    assert len(calls) == 2
