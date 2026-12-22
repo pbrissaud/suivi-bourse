@@ -61,7 +61,7 @@ def test_anthropic_is_an_anthropic_model():
 
 @pytest.mark.parametrize('name', ['claude-opus-5-6', 'claude-sonnet-5-6'])
 def test_a_5_6_model_is_never_sent_a_forced_tool_choice(name):
-    """pydantic-ai 2.81 reads the 5.6 models as Opus 5 / Sonnet 5, which take
+    """pydantic-ai 2.82 reads the 5.6 models as Opus 5 / Sonnet 5, which take
     a forced ``tool_choice``; the 5.6 models answer it with a 400."""
     model = agent.build_model({**config('anthropic'), 'model': name})
     assert not model.profile['supports_forced_tool_choice']
@@ -1163,7 +1163,7 @@ def test_the_probe_fetcher_is_bounded(monkeypatch):
 def test_the_extractor_asks_again_once_after_a_schema_enforcement_stop(
         failures, expected):
     """Claude 5.6 ends output that never matched its schema on
-    ``schema_enforcement_failed``, which pydantic-ai 2.81 does not know: the
+    ``schema_enforcement_failed``, which pydantic-ai 2.82 does not know: the
     response is dropped and asked once more, then the run fails."""
     import asyncio
 

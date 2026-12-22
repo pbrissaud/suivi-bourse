@@ -687,7 +687,7 @@ def build_model(config: dict):
     if provider == 'anthropic':
         from pydantic_ai.models.anthropic import AnthropicModel
         from pydantic_ai.providers.anthropic import AnthropicProvider
-        # ponytail: pydantic-ai 2.81 predates the 5.6 models and reads them as
+        # ponytail: pydantic-ai 2.82 predates the 5.6 models and reads them as
         # Opus 5 / Sonnet 5 (forced tool_choice, thinking that can be turned
         # off). Borrow Opus 5.5's profile until an upgrade knows them.
         profile = (AnthropicProvider.model_profile('claude-opus-5-5')
@@ -856,7 +856,7 @@ def build_extractor(model, output_type, instructions: str):
 
     def schema_enforced(ctx, *, request_context, response):
         """The response, unless Claude 5.6 stopped it on
-        ``schema_enforcement_failed``, which pydantic-ai 2.81 does not know and
+        ``schema_enforcement_failed``, which pydantic-ai 2.82 does not know and
         would parse as cut-off JSON: then it is dropped and asked once more,
         and a second such stop fails the run."""
         if (response.provider_details or {}).get(
