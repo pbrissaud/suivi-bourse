@@ -36,7 +36,7 @@
     "cn": "^0.5.0",
     "culori": "^4.0.2",
     "input-otp": "^1.5.0",
-    "intl-messageformat": "^12.0.0",
+    "intl-messageformat": "^13.0.0",
     "lucide-react": "^1.28.0",
     "radix-ui": "^1.6.7",
     "react": "^19.2.8",
