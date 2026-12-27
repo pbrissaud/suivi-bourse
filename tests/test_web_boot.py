@@ -965,7 +965,7 @@ def test_the_boot_serves_although_the_market_edge_raises(
     assert answered["status"] == 200
 
 
-def test_the_health_probe_answers_within_a_second_of_a_hung_market(
+def test_the_health_probe_does_not_wait_for_a_hung_market(
         tmp_path, monkeypatch, a_market_that_never_answers):
     """The thirty seconds, measured — and they are not spent any more.
 
@@ -974,6 +974,10 @@ def test_the_health_probe_answers_within_a_second_of_a_hung_market(
     request. Before #851 this could not have passed: ``start_runtime`` would
     still be inside the capture's deadline, with no socket bound and nothing to
     ask.
+
+    The bound sits well under those thirty seconds and well over a boot on a
+    loaded CI runner, which has taken 1.2 s: it tells the two apart, and it is
+    not a budget for the boot.
     """
     _a_ledger_holding(tmp_path, "AAPL", "MSFT", "ALO.PA")
     answered = {}
@@ -989,7 +993,7 @@ def test_the_health_probe_answers_within_a_second_of_a_hung_market(
     boot.sequence({"SB_STORE_DIR": str(tmp_path / "store")})
 
     assert answered["status"] == 200
-    assert answered["elapsed"] < 1.0
+    assert answered["elapsed"] < 10.0
 
 
 # ---------------------------------------------------------------------------
