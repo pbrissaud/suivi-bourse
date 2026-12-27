@@ -76,12 +76,7 @@ export interface PositionAbsenceInput {
  * a case a caller re-derives.
  */
 export type AbsenceCase =
-  | 'carriedAtCost'
-  | 'awaitingRate'
-  | 'nothingToCompute'
-  | 'noQuote'
-  | 'rebuilding'
-  | 'quoted'
+  'carriedAtCost' | 'awaitingRate' | 'nothingToCompute' | 'noQuote' | 'rebuilding' | 'quoted'
 
 /**
  * **A quote is a number *and* a unit** (#774) — the front's spelling of the

@@ -67,8 +67,10 @@ class _Paris:
 def _fetch(mocker, ticker, end=None):
     mocker.patch.object(market.yf, 'Ticker', lambda symbol: ticker)
     start = datetime.combine(FIRST, time.min, tzinfo=UTC)
+    # Asked during TODAY's session, never "now": a suite that crosses midnight
+    # in Paris would find the session TODAY names already finished.
     prices, _ = market.price_history('SAN.PA', start,
-                                     end or datetime.now(UTC), 0)
+                                     end or _local(TODAY, 18).to_pydatetime(), 0)
     return prices
 
 

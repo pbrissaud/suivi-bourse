@@ -12,6 +12,8 @@
  *     and the receipts are reset between tests, so nothing a test does can
  *     reach the next one.
  */
+import { Blob as NodeBlob } from 'node:buffer'
+
 import '@testing-library/jest-dom/vitest'
 import { toast } from 'sonner'
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
@@ -93,9 +95,27 @@ if (!globalThis.IntersectionObserver) {
 // A body goes out as bytes, and that is why this wraps msw's `fetch` rather than
 // the other way round (msw 3 patches `fetch` at `listen`). Under jsdom a
 // multipart upload reaching msw's socket announces its length, sends less, and
-// fails the fetch before the handler answers; Vitest's `Request` is what turns
-// jsdom's `FormData` into Node's, and reading it back gives msw a body it can
-// count.
+// fails the fetch before the handler answers; a `Request` built on Node's own
+// `FormData` and read back gives msw a body it can count.
+//
+// `nodeFormData` does that translation through jsdom's public API. Vitest's
+// `Request` does it too, but reaches into jsdom's private modules for the bytes,
+// and those moved in jsdom 31.3 (vitest-dev/vitest#12288): every upload failed.
+const NodeFormData = (await new Response(new URLSearchParams()).formData())
+  .constructor as typeof FormData
+
+async function nodeFormData(form: FormData): Promise<FormData> {
+  const copy = new NodeFormData()
+  for (const [name, value] of form.entries()) {
+    if (typeof value === 'string') copy.append(name, value)
+    else {
+      const bytes = new Uint8Array(await value.arrayBuffer())
+      copy.append(name, new NodeBlob([bytes], { type: value.type }) as Blob, value.name)
+    }
+  }
+  return copy
+}
+
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' })
   const mswFetch = globalThis.fetch
@@ -105,7 +125,8 @@ beforeAll(() => {
         ? new URL(input, window.location.origin)
         : input
     if (init?.body == null) return mswFetch(url, init)
-    const request = new Request(url, init)
+    const sent = init.body instanceof FormData ? await nodeFormData(init.body) : init.body
+    const request = new Request(url, { ...init, body: sent })
     return mswFetch(url, { ...init, headers: request.headers, body: await request.arrayBuffer() })
   }) as typeof fetch
 })
