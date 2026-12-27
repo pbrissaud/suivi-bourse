@@ -818,9 +818,7 @@ export function isSeededOnly(account: Account): boolean {
  * applied where it would otherwise print `0 événement` under a full ledger.
  */
 export type Removal =
-  | { kind: 'offered' }
-  | { kind: 'seeded' }
-  | { kind: 'namedByEvents'; count: number }
+  { kind: 'offered' } | { kind: 'seeded' } | { kind: 'namedByEvents'; count: number }
 
 export function removalOf(account: Account, events: number): Removal {
   // `accounts.delete_account`'s order: the seeded row first (there is always at

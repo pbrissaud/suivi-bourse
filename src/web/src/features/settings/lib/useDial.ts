@@ -39,10 +39,7 @@ const REACHES: Record<string, readonly string[]> = {
 }
 
 export type DialState =
-  | { kind: 'idle' }
-  | { kind: 'saving' }
-  | { kind: 'saved' }
-  | { kind: 'failed'; reason: string }
+  { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved' } | { kind: 'failed'; reason: string }
 
 /** A number as the field shows it: at most two decimals, no trailing zero (« 1,5 » minutes). */
 const shown = (n: number) => String(Math.round(n * 100) / 100)

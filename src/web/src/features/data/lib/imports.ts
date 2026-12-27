@@ -26,9 +26,7 @@ import type { DuplicateRow, FileAccount, LedgerEvent } from '@/features/data/lib
  * question.
  */
 export type AccountTarget =
-  | { kind: 'unanswered' }
-  | { kind: 'account'; id: string }
-  | { kind: 'declare' }
+  { kind: 'unanswered' } | { kind: 'account'; id: string } | { kind: 'declare' }
 
 /** One line of the correspondence: what the file names, and what becomes of it. */
 export interface AccountLine {

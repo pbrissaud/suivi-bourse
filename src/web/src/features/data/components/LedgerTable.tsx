@@ -94,14 +94,7 @@ interface LedgerTableProps {
 }
 
 type LedgerColumnId =
-  | 'select'
-  | 'date'
-  | 'type'
-  | 'what'
-  | 'quantity'
-  | 'unitPrice'
-  | 'amount'
-  | 'account'
+  'select' | 'date' | 'type' | 'what' | 'quantity' | 'unitPrice' | 'amount' | 'account'
 
 interface LedgerColumn {
   /** Worst-case width in px, at the 12 px cell padding. */
