@@ -13,6 +13,28 @@ The version 4 history is not merged in here. It stays with the
 [version 4 documentation](/docs/v4/changelog), where the releases it announces
 can still be run.
 
+## 5.5.2 — Claude 5.6 models work
+
+A small release on top of 5.5.1, with a fix to the agent only. Same mounts: pull
+the image and restart the container.
+
+### Fixes
+
+- **Claude Opus 5.6 and Sonnet 5.6** now work with the agent. Until now the app
+  did not recognise them and sent a request they refuse, so the agent answered
+  with an error. Pick either one under **Settings** as you would any other
+  model: [Change the model](./set-up-the-agent#change).
+- **A statement read that stops short** is asked for again once. These models
+  can end a statement import with an incomplete answer; the app used to try to
+  read it, and now it discards it and retries, and the import fails with an
+  error only if the second try ends the same way.
+
+### Before you upgrade
+
+Claude Opus 5.6 requires that your Anthropic organisation keep its data for 30
+days. If your organisation has zero data retention, the model is refused: stay
+on Claude Opus 5.5.
+
 ## 5.5 — Start from your statements, check the figures
 
 A release on top of 5.4.1, centred on importing broker statements and on an
